@@ -1,0 +1,28 @@
+meta {
+  name: Toggle Flow Enabled
+  type: http
+  seq: 5
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/flows/{{flowId}}/toggle
+  body: json
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+body:json {
+  {
+    "isEnabled": true
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.isEnabled: eq true
+  res.body.meta.request_id: isDefined
+}

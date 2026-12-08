@@ -1,0 +1,205 @@
+name: CI & Zero-Downtime VPS Deploy
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  quality_gate:
+    name: Quality Gate (Lint, Typecheck, Fitness, Build & Tests)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: san_wa
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: san_whatsapp_api
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U san_wa -d san_whatsapp_api"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://san_wa@127.0.0.1:5432/san_whatsapp_api
+      TEST_DATABASE_URL: postgres://san_wa@127.0.0.1:5432/san_whatsapp_api_test
+      REDIS_URL: redis://127.0.0.1:6379/2
+      TEST_REDIS_URL: redis://127.0.0.1:6379/3
+      DASHBOARD_URL: http://localhost:3000
+      API_PUBLIC_URL: http://localhost:3333
+      WA_DRIVER: waha_gows
+      WAHA_BASE_URL: http://127.0.0.1:3001
+      WAHA_API_KEY: ci_dummy_waha_key
+      WAHA_WEBHOOK_SECRET: ci_dummy_webhook_secret_32chars_minimum
+      ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      ADMIN_SEED_EMAIL: admin@san-gateway.local
+      ADMIN_SEED_PASSWORD: CiTestPassword123!
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages & apps
+        run: pnpm -r build
+
+      - name: Run ESLint & TypeScript checks
+        run: pnpm -r lint && pnpm -r typecheck
+
+      - name: Run Architectural Fitness Functions
+        run: pnpm run fitness
+
+      - name: Prepare CI databases & run migrations
+        run: |
+          psql -h 127.0.0.1 -U san_wa -d san_whatsapp_api \
+            -c "CREATE DATABASE san_whatsapp_api_test;"
+          pnpm --filter @san/api db:migrate
+          DATABASE_URL="${TEST_DATABASE_URL}" pnpm --filter @san/api db:migrate
+
+      - name: Run all test suites
+        run: pnpm -r test
+
+  deploy_vps:
+    name: Atomic Release Deploy to VPS
+    needs: quality_gate
+    runs-on: ubuntu-latest
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+      VPS_DOMAIN: ${{ secrets.VPS_DOMAIN }}
+
+    steps:
+      - name: Check VPS deployment secrets
+        id: check_secrets
+        env:
+          HAS_SSH_KEY: ${{ secrets.VPS_SSH_KEY != '' }}
+        run: |
+          missing=0
+          for v in VPS_HOST VPS_USER VPS_DOMAIN; do
+            if [ -z "${!v}" ]; then
+              missing=1
+            fi
+          done
+          if [ "${HAS_SSH_KEY}" != "true" ]; then
+            missing=1
+          fi
+          if [ "${missing}" -eq 1 ]; then
+            if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              echo "::error::Missing VPS deployment secrets (VPS_HOST, VPS_USER, VPS_DOMAIN, VPS_SSH_KEY)."
+              exit 1
+            fi
+            echo "::notice::VPS deployment secrets are not configured — skipping VPS deployment. Configure VPS_HOST, VPS_USER, VPS_DOMAIN and VPS_SSH_KEY to enable auto-deploy."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check_secrets.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+
+      - name: Configure SSH Agent & known_hosts
+        if: steps.check_secrets.outputs.enabled == 'true'
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+
+      - name: Add VPS host key to known_hosts
+        if: steps.check_secrets.outputs.enabled == 'true'
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          ssh-keyscan -p "${VPS_PORT}" -H "${VPS_HOST}" >> ~/.ssh/known_hosts
+
+      - name: Package release archive & deploy atomically
+        if: steps.check_secrets.outputs.enabled == 'true'
+        run: |
+          RELEASE_ID="$(date -u +%Y%m%d_%H%M%S)_${GITHUB_SHA::7}"
+          echo "RELEASE_ID=${RELEASE_ID}" >> "$GITHUB_ENV"
+          git archive --format=tar.gz -o "/tmp/san-wa-${RELEASE_ID}.tar.gz" HEAD
+
+          scp -P "${VPS_PORT}" "/tmp/san-wa-${RELEASE_ID}.tar.gz" \
+            "${VPS_USER}@${VPS_HOST}:/tmp/san-wa-${RELEASE_ID}.tar.gz"
+
+          ssh -p "${VPS_PORT}" "${VPS_USER}@${VPS_HOST}" bash -s <<EOF
+            set -euo pipefail
+            BASE_DIR="/home/${VPS_USER}"
+            REL_DIR="\${BASE_DIR}/releases/${RELEASE_ID}"
+
+            if [ ! -f "\${BASE_DIR}/shared/.env" ]; then
+              echo "::error::\${BASE_DIR}/shared/.env introuvable sur le VPS"
+              exit 1
+            fi
+
+            mkdir -p "\${REL_DIR}"
+            tar -xzf "/tmp/san-wa-${RELEASE_ID}.tar.gz" -C "\${REL_DIR}"
+            rm -f "/tmp/san-wa-${RELEASE_ID}.tar.gz"
+
+            ln -sfn "\${BASE_DIR}/shared/.env" "\${REL_DIR}/.env"
+            ln -sfn "\${REL_DIR}" "\${BASE_DIR}/current"
+
+            sudo /usr/local/sbin/san-wa-deploy up
+
+            cd "\${BASE_DIR}/releases"
+            ls -1dt */ | tail -n +6 | xargs -r rm -rf
+          EOF
+
+      - name: Verify live HTTPS healthcheck
+        if: steps.check_secrets.outputs.enabled == 'true'
+        run: |
+          TARGET="https://${VPS_DOMAIN}/health"
+          echo "Vérification santé production sur ${TARGET}..."
+          for i in $(seq 1 12); do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "${TARGET}" || echo "000")
+            if [ "${STATUS}" = "200" ]; then
+              curl -fsS "${TARGET}"
+              echo ""
+              echo "✔ Production opérationnelle (HTTP 200)."
+              exit 0
+            fi
+            echo "Tentative ${i}/12 -> HTTP ${STATUS}, attente 3s..."
+            sleep 3
+          done
+          echo "::error::Healthcheck production en échec sur ${TARGET}"
+          exit 1
+
+      - name: Automatic Rollback on Deploy Failure
+        if: failure() && steps.check_secrets.outputs.enabled == 'true'
+        run: |
+          echo "::warning::Déploiement ou sonde santé en échec — déclenchement du rollback automatique..."
+          ssh -p "${VPS_PORT}" "${VPS_USER}@${VPS_HOST}" "sudo /usr/local/sbin/san-wa-deploy rollback"

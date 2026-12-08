@@ -1,0 +1,116 @@
+/**
+ * TOKENS OFFICIELS ANTIGRAVITY (san_*)
+ * SOURCE UNIQUE DE VÉRITÉ : .agents/rules/BRAND.md
+ * Préfixe --san-* pour éviter toute référence CSS cyclique sous Tailwind CSS v4 (@theme inline).
+ */
+
+:root {
+  /* --- Couleurs Sémantiques (Mode Sombre) --- */
+  --san-color-primary: #10B981;
+  --san-color-primary-hover: #059669;
+  --san-color-on-primary: #030712;
+  --san-color-surface: #0B0F19;
+  --san-color-surface-subtle: #111827;
+  --san-color-background: #030712;
+  --san-color-on-surface: #F9FAFB;
+  --san-color-on-surface-muted: #9CA3AF;
+  --san-color-border: #1F2937;
+  --san-color-border-focus: #0EA5E9;
+  --san-color-accent: #0EA5E9;
+  --san-color-success: #10B981;
+  --san-color-warning: #F59E0B;
+  --san-color-error: #EF4444;
+  --san-color-info: #3B82F6;
+
+  /* --- Échelle d'Espacement Déterministe --- */
+  --san-space-1: 4px;
+  --san-space-2: 8px;
+  --san-space-3: 12px;
+  --san-space-4: 16px;
+  --san-space-5: 20px;
+  --san-space-6: 24px;
+  --san-space-8: 32px;
+  --san-space-10: 40px;
+  --san-space-12: 48px;
+  --san-space-16: 64px;
+
+  /* --- Rayons de Courbure --- */
+  --san-radius-none: 0px;
+  --san-radius-sm: 4px;
+  --san-radius-md: 8px;
+  --san-radius-lg: 12px;
+  --san-radius-xl: 16px;
+  --san-radius-full: 9999px;
+
+  /* --- Ombres & Élévations --- */
+  --san-shadow-none: none;
+  --san-shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --san-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+  --san-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
+  --san-shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+
+  /* --- Signature Cinétique & Mouvement --- */
+  --san-duration-fast: 150ms;
+  --san-duration-normal: 250ms;
+  --san-duration-slow: 400ms;
+  --san-ease-standard: cubic-bezier(0.2, 0.0, 0.0, 1.0);
+  --san-ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  --san-ease-decelerate: cubic-bezier(0.0, 0.0, 0.2, 1.0);
+  --san-ease-ease-in: cubic-bezier(0.4, 0.0, 1.0, 1.0);
+  --san-ease-ease-out: cubic-bezier(0.0, 0.0, 0.2, 1.0);
+  --san-ease-ease-in-out: cubic-bezier(0.16, 1.0, 0.3, 1.0);
+
+  /* --- Typographie (offline-safe sans requête Google Fonts au build Docker) --- */
+  --san-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --san-font-display: Inter, -apple-system, sans-serif;
+  --san-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+[data-theme="light"] {
+  /* --- Couleurs Sémantiques (Mode Clair) --- */
+  --san-color-primary: #047857;
+  --san-color-primary-hover: #065F46;
+  --san-color-on-primary: #FFFFFF;
+  --san-color-surface: #FFFFFF;
+  --san-color-surface-subtle: #F8FAFC;
+  --san-color-background: #F1F5F9;
+  --san-color-on-surface: #0F172A;
+  --san-color-on-surface-muted: #475569;
+  --san-color-border: #E2E8F0;
+  --san-color-border-focus: #0284C7;
+  --san-color-accent: #0284C7;
+  --san-color-success: #059669;
+  --san-color-warning: #D97706;
+  --san-color-error: #DC2626;
+  --san-color-info: #2563EB;
+}
+
+/* Mapping Tailwind CSS v4 @theme inline sans aucune référence cyclique */
+@theme inline {
+  --color-primary: var(--san-color-primary);
+  --color-primary-hover: var(--san-color-primary-hover);
+  --color-on-primary: var(--san-color-on-primary);
+  --color-surface: var(--san-color-surface);
+  --color-surface-subtle: var(--san-color-surface-subtle);
+  --color-background: var(--san-color-background);
+  --color-on-surface: var(--san-color-on-surface);
+  --color-on-surface-muted: var(--san-color-on-surface-muted);
+  --color-border: var(--san-color-border);
+  --color-border-focus: var(--san-color-border-focus);
+  --color-accent: var(--san-color-accent);
+  --color-success: var(--san-color-success);
+  --color-warning: var(--san-color-warning);
+  --color-error: var(--san-color-error);
+  --color-info: var(--san-color-info);
+  --radius-none: 0px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+  --font-sans: var(--san-font-sans);
+  --font-mono: var(--san-font-mono);
+  --transition-duration-fast: var(--san-duration-fast);
+  --transition-duration-normal: var(--san-duration-normal);
+  --transition-duration-slow: var(--san-duration-slow);
+}

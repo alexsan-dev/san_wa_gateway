@@ -1,0 +1,21 @@
+meta {
+  name: Stream Pairing QR SSE
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/pairing/stream?once=1
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{pairCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.headers['content-type']: contains text/event-stream
+  res.headers['cache-control']: contains no-store
+}

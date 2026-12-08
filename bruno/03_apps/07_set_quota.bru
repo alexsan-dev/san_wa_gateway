@@ -1,0 +1,30 @@
+meta {
+  name: Set App Session Quota
+  type: http
+  seq: 8
+}
+
+put {
+  url: {{baseUrl}}/api/v1/apps/{{appId}}/quotas/{{sessionId}}
+  body: json
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+body:json {
+  {
+    "dailyLimit": 50,
+    "monthlyLimit": 1000,
+    "perMinuteLimit": 10
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.dailyLimit: eq 50
+  res.body.meta.request_id: isDefined
+}

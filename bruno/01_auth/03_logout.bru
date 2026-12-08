@@ -1,0 +1,22 @@
+meta {
+  name: Logout Admin
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/logout
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.revoked: eq true
+  res.body.meta.request_id: isDefined
+}

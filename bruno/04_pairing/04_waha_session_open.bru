@@ -1,0 +1,47 @@
+meta {
+  name: Simulate WAHA Session Open (HMAC)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/internal/webhooks/waha
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "event": "session.status",
+    "session": "{{providerSessionName}}",
+    "payload": {
+      "status": "WORKING",
+      "me": {
+        "id": "33600000001@c.us"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  const CryptoJS = require("crypto-js");
+  const raw = JSON.stringify({
+    event: "session.status",
+    session: bru.getEnvVar("providerSessionName"),
+    payload: { status: "WORKING", me: { id: "33600000001@c.us" } }
+  });
+  req.setBody(raw);
+  const sig = CryptoJS.HmacSHA256(raw, bru.getEnvVar("wahaWebhookSecret")).toString(CryptoJS.enc.Hex);
+  req.setHeader("X-Webhook-Hmac", sig);
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.received: eq true
+  res.body.meta.request_id: isDefined
+}

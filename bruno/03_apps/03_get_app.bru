@@ -1,0 +1,22 @@
+meta {
+  name: Get App
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/apps/{{appId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.id: eq {{appId}}
+  res.body.meta.request_id: isDefined
+}

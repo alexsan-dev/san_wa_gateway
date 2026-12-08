@@ -1,0 +1,54 @@
+meta {
+  name: Ingest WAHA Inbound Webhook (HMAC)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/internal/webhooks/waha
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "event": "message",
+    "session": "{{providerSessionName}}",
+    "payload": {
+      "id": "bruno_inbound_1",
+      "from": "33699887766@c.us",
+      "body": "pack",
+      "fromMe": false
+    }
+  }
+}
+
+script:pre-request {
+  const CryptoJS = require("crypto-js");
+  const rnd = CryptoJS.lib.WordArray.random(12).toString(CryptoJS.enc.Hex);
+  const raw = JSON.stringify({
+    event: "message",
+    session: bru.getEnvVar("providerSessionName"),
+    payload: {
+      id: "bruno_" + rnd,
+      from: "33699887766@c.us",
+      body: "pack",
+      fromMe: false
+    }
+  });
+  req.setBody(raw);
+  const sig = CryptoJS.HmacSHA256(raw, bru.getEnvVar("wahaWebhookSecret")).toString(CryptoJS.enc.Hex);
+  req.setHeader("X-Webhook-Hmac", sig);
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.received: eq true
+  res.body.data.deduplicated: eq false
+  res.body.meta.request_id: isDefined
+}

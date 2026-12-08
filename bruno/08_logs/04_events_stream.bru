@@ -1,0 +1,20 @@
+meta {
+  name: Stream Live Events SSE
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v1/events/stream?once=1
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.headers['content-type']: contains text/event-stream
+}

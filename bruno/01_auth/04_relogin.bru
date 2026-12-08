@@ -1,0 +1,34 @@
+meta {
+  name: Re-login Admin
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{adminEmail}}",
+    "password": "{{adminPassword}}"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.user.id: isDefined
+  res.body.meta.request_id: isDefined
+}
+
+script:post-response {
+  const sc = res.headers['set-cookie'];
+  const list = Array.isArray(sc) ? sc : (sc ? [sc] : []);
+  for (const c of list) {
+    const m = String(c).match(/(san_admin_session=[^;]+)/);
+    if (m) bru.setEnvVar("adminCookie", m[1]);
+  }
+}

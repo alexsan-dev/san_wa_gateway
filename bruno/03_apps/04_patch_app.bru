@@ -1,0 +1,29 @@
+meta {
+  name: Patch App
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/apps/{{appId}}
+  body: json
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+body:json {
+  {
+    "name": "App Test E2E Updated",
+    "status": "active"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.name: eq App Test E2E Updated
+  res.body.meta.request_id: isDefined
+}

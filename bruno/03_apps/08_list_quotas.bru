@@ -1,0 +1,22 @@
+meta {
+  name: List Quotas
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/api/v1/quotas?appId={{appId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data[0].appId: eq {{appId}}
+  res.body.meta.request_id: isDefined
+}

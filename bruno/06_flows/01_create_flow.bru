@@ -1,0 +1,89 @@
+meta {
+  name: Create Pack Flow
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/flows
+  body: json
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+body:json {
+  {
+    "appId": "{{appId}}",
+    "sessionId": "{{sessionId}}",
+    "name": "Parcours Decouverte Packs",
+    "definition": {
+      "ttlSeconds": 1800,
+      "triggers": [
+        {
+          "type": "keyword",
+          "pattern": "pack",
+          "initialState": "choose_pack"
+        }
+      ],
+      "states": {
+        "choose_pack": {
+          "onEnter": [
+            {
+              "type": "reply_menu",
+              "header": "Nos Offres",
+              "body": "Choisissez votre pack :",
+              "items": [
+                { "number": 1, "label": "Pack Starter" },
+                { "number": 2, "label": "Pack Business" }
+              ]
+            }
+          ],
+          "transitions": [
+            {
+              "on": "menu_choice",
+              "match": "1",
+              "nextState": "confirm",
+              "actions": [
+                { "type": "reply_text", "text": "Pack Starter selectionne." }
+              ]
+            },
+            {
+              "on": "menu_choice",
+              "match": "2",
+              "nextState": "confirm",
+              "actions": [
+                { "type": "reply_text", "text": "Pack Business selectionne." }
+              ]
+            }
+          ]
+        },
+        "confirm": {
+          "transitions": [
+            {
+              "on": "text",
+              "nextState": "confirm",
+              "actions": [{ "type": "end", "reason": "completed" }]
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.success: eq true
+  res.body.data.id: isDefined
+  res.body.data.activeVersion: eq 1
+  res.body.meta.request_id: isDefined
+}
+
+script:post-response {
+  if (res.body?.data?.id) {
+    bru.setEnvVar("flowId", res.body.data.id);
+  }
+}

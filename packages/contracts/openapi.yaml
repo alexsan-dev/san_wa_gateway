@@ -1,0 +1,2759 @@
+openapi: 3.1.0
+info:
+  title: SAN WhatsApp Gateway API
+  version: 1.0.0
+  description: Control Plane & Messaging API contract-first (Option B — WAHA GOWS sidecar).
+servers:
+  - url: http://localhost:3333
+    description: Local Fastify Control Plane
+components:
+  securitySchemes:
+    adminCookie:
+      type: apiKey
+      in: cookie
+      name: san_admin_session
+    pairingCookie:
+      type: apiKey
+      in: cookie
+      name: san_pair_session
+    apiKeyBearer:
+      type: http
+      scheme: bearer
+  schemas:
+    AdminUserDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          minLength: 1
+        totpEnabled:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - email
+        - role
+        - totpEnabled
+        - createdAt
+    LoginResponseData:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/AdminUserDto"
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - user
+        - expiresAt
+    Pagination:
+      type: object
+      properties:
+        current_page:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+        last_page:
+          type: integer
+          minimum: 1
+        has_more:
+          type: boolean
+      required:
+        - current_page
+        - per_page
+        - total
+        - last_page
+        - has_more
+    ResponseMeta:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        version:
+          type: string
+          default: v1
+        request_id:
+          type: string
+          minLength: 1
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+      required:
+        - timestamp
+        - request_id
+    ErrorCode:
+      type: string
+      enum:
+        - UNAUTHORIZED
+        - FORBIDDEN
+        - RESOURCE_NOT_FOUND
+        - VALIDATION_FAILED
+        - OPERATION_IN_PROGRESS
+        - CONFLICT
+        - RATE_LIMIT_EXCEEDED
+        - INTERNAL_SERVER_ERROR
+        - QUOTA_EXCEEDED
+        - SESSION_DISCONNECTED
+        - SESSION_TIMELOCK_463
+        - PAIRING_TOKEN_EXPIRED
+        - PAIRING_ALREADY_CLAIMED
+        - INVALID_WEBHOOK_SIGNATURE
+    ErrorBody:
+      type: object
+      properties:
+        code:
+          $ref: "#/components/schemas/ErrorCode"
+        message:
+          type: string
+          minLength: 1
+        details:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+      required:
+        - code
+        - message
+    ErrorEnvelope:
+      type: object
+      properties:
+        success:
+          type: boolean
+          enum:
+            - false
+        data:
+          type: "null"
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+        meta:
+          $ref: "#/components/schemas/ResponseMeta"
+      required:
+        - success
+        - error
+        - meta
+    LoginRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        totpCode:
+          type: string
+          pattern: ^\d{6}$
+      required:
+        - email
+        - password
+    LogoutResponseData:
+      type: object
+      properties:
+        revoked:
+          type: boolean
+          enum:
+            - true
+      required:
+        - revoked
+    AppStatus:
+      type: string
+      enum:
+        - active
+        - suspended
+    AppDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        status:
+          $ref: "#/components/schemas/AppStatus"
+        webhookUrl:
+          type:
+            - string
+            - "null"
+          format: uri
+        hasWebhookSecret:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - name
+        - status
+        - webhookUrl
+        - hasWebhookSecret
+        - createdAt
+    MessageDirection:
+      type: string
+      enum:
+        - inbound
+        - outbound
+    CreateAppRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        webhookUrl:
+          type:
+            - string
+            - "null"
+          format: uri
+        webhookSecret:
+          type: string
+          minLength: 16
+          maxLength: 256
+      required:
+        - name
+    UpdateAppRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        status:
+          $ref: "#/components/schemas/AppStatus"
+        webhookUrl:
+          type:
+            - string
+            - "null"
+          format: uri
+        webhookSecret:
+          type: string
+          minLength: 16
+          maxLength: 256
+    ApiKeyScope:
+      type: string
+      enum:
+        - messages:write
+        - messages:read
+        - sessions:read
+    ApiKeyDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        appId:
+          type: string
+          format: uuid
+        keyPrefix:
+          type: string
+          minLength: 4
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiKeyScope"
+        revokedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        lastUsedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - appId
+        - keyPrefix
+        - scopes
+        - revokedAt
+        - lastUsedAt
+        - createdAt
+    CreateApiKeyResponseData:
+      type: object
+      properties:
+        apiKey:
+          $ref: "#/components/schemas/ApiKeyDto"
+        plainKey:
+          type: string
+          minLength: 24
+      required:
+        - apiKey
+        - plainKey
+    CreateApiKeyRequest:
+      type: object
+      properties:
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiKeyScope"
+          minItems: 1
+          default:
+            - messages:write
+            - messages:read
+    RevokeApiKeyResponseData:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        revokedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - revokedAt
+    QuotaDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        appId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        dailyLimit:
+          type: integer
+        monthlyLimit:
+          type: integer
+        perMinuteLimit:
+          type: integer
+        dailyUsed:
+          type: integer
+        monthlyUsed:
+          type: integer
+        dayBucket:
+          type: string
+        monthBucket:
+          type: string
+      required:
+        - id
+        - appId
+        - sessionId
+        - dailyLimit
+        - monthlyLimit
+        - perMinuteLimit
+        - dailyUsed
+        - monthlyUsed
+        - dayBucket
+        - monthBucket
+    UpsertQuotaRequest:
+      type: object
+      properties:
+        dailyLimit:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        monthlyLimit:
+          type: integer
+          minimum: 0
+          maximum: 3000000
+        perMinuteLimit:
+          type: integer
+          minimum: 1
+          maximum: 120
+      required:
+        - dailyLimit
+        - monthlyLimit
+        - perMinuteLimit
+    WaDriver:
+      type: string
+      enum:
+        - waha_gows
+        - baileys
+        - meta_cloud
+    WaSessionStatus:
+      type: string
+      enum:
+        - disconnected
+        - pairing
+        - active
+        - timelock_463
+        - paused
+    WaSessionDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          minLength: 2
+          maxLength: 120
+        providerSessionName:
+          type: string
+          minLength: 2
+          maxLength: 64
+        phoneE164:
+          type:
+            - string
+            - "null"
+        driver:
+          $ref: "#/components/schemas/WaDriver"
+        status:
+          $ref: "#/components/schemas/WaSessionStatus"
+        warmupStartedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        timelockUntil:
+          type:
+            - string
+            - "null"
+          format: date-time
+        hasProxy:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - label
+        - providerSessionName
+        - phoneE164
+        - driver
+        - status
+        - warmupStartedAt
+        - timelockUntil
+        - hasProxy
+        - createdAt
+    CreateSessionRequest:
+      type: object
+      properties:
+        label:
+          type: string
+          minLength: 2
+          maxLength: 120
+        providerSessionName:
+          type: string
+          pattern: ^[a-z0-9][a-z0-9_-]{1,62}$
+        driver:
+          allOf:
+            - $ref: "#/components/schemas/WaDriver"
+            - default: waha_gows
+        proxyUrl:
+          type:
+            - string
+            - "null"
+          format: uri
+      required:
+        - label
+    UpdateSessionRequest:
+      type: object
+      properties:
+        label:
+          type: string
+          minLength: 2
+          maxLength: 120
+        status:
+          type: string
+          enum:
+            - disconnected
+            - active
+            - paused
+        proxyUrl:
+          type:
+            - string
+            - "null"
+          format: uri
+    CreatePairingLinkResponseData:
+      type: object
+      properties:
+        tokenId:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        pairUrl:
+          type: string
+          minLength: 10
+        expiresAt:
+          type: string
+          format: date-time
+        ttlSeconds:
+          type: integer
+          exclusiveMinimum: 0
+      required:
+        - tokenId
+        - sessionId
+        - pairUrl
+        - expiresAt
+        - ttlSeconds
+    ClaimPairingResponseData:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        label:
+          type: string
+          minLength: 1
+        status:
+          $ref: "#/components/schemas/WaSessionStatus"
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - sessionId
+        - label
+        - status
+        - expiresAt
+    ClaimPairingRequest:
+      type: object
+      properties:
+        token:
+          type: string
+          minLength: 32
+          maxLength: 256
+      required:
+        - token
+    SendMessageAcceptedData:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - queued
+        sessionId:
+          type: string
+          format: uuid
+        appId:
+          type: string
+          format: uuid
+        idempotencyKey:
+          type: string
+          format: uuid
+        acceptedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - status
+        - sessionId
+        - appId
+        - idempotencyKey
+        - acceptedAt
+    SendMessageRequest:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        to:
+          type: string
+          pattern: ^(\+?[1-9]\d{6,14}|[0-9]{7,20}@[sc]\.us|[0-9-]+@g\.us)$
+        payload:
+          oneOf:
+            - type: object
+              properties:
+                type:
+                  type: string
+                  enum:
+                    - text
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 4096
+                linkPreview:
+                  type: boolean
+              required:
+                - type
+                - text
+            - type: object
+              properties:
+                type:
+                  type: string
+                  enum:
+                    - media
+                mediaUrl:
+                  type: string
+                  format: uri
+                mimeType:
+                  type: string
+                  minLength: 3
+                  maxLength: 120
+                caption:
+                  type: string
+                  maxLength: 1024
+                filename:
+                  type: string
+                  maxLength: 255
+              required:
+                - type
+                - mediaUrl
+            - type: object
+              properties:
+                type:
+                  type: string
+                  enum:
+                    - poll
+                question:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                options:
+                  type: array
+                  items:
+                    type: string
+                    minLength: 1
+                    maxLength: 100
+                  minItems: 2
+                  maxItems: 12
+                selectableCount:
+                  type: integer
+                  minimum: 1
+                  maximum: 12
+                  default: 1
+              required:
+                - type
+                - question
+                - options
+            - type: object
+              properties:
+                type:
+                  type: string
+                  enum:
+                    - menu
+                header:
+                  type: string
+                  maxLength: 120
+                body:
+                  type: string
+                  minLength: 1
+                  maxLength: 2048
+                footer:
+                  type: string
+                  maxLength: 120
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      number:
+                        type: integer
+                        minimum: 1
+                        maximum: 99
+                      label:
+                        type: string
+                        minLength: 1
+                        maxLength: 120
+                      description:
+                        type: string
+                        maxLength: 160
+                    required:
+                      - number
+                      - label
+                  minItems: 1
+                  maxItems: 20
+              required:
+                - type
+                - body
+                - items
+      required:
+        - sessionId
+        - to
+        - payload
+    MessageType:
+      type: string
+      enum:
+        - text
+        - media
+        - poll
+        - menu
+        - interactive
+    MessageDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        sessionId:
+          type: string
+          format: uuid
+        appId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        direction:
+          $ref: "#/components/schemas/MessageDirection"
+        providerMsgId:
+          type:
+            - string
+            - "null"
+        remoteJid:
+          type: string
+        msgType:
+          $ref: "#/components/schemas/MessageType"
+        payload:
+          type: object
+          additionalProperties: {}
+        status:
+          type: string
+        idempotencyKey:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - sessionId
+        - appId
+        - direction
+        - providerMsgId
+        - remoteJid
+        - msgType
+        - payload
+        - status
+        - idempotencyKey
+        - createdAt
+    FlowTrigger:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+            - keyword
+            - exact
+            - regex
+        pattern:
+          type: string
+          minLength: 1
+          maxLength: 200
+        caseSensitive:
+          type: boolean
+        initialState:
+          type: string
+          minLength: 1
+          maxLength: 64
+      required:
+        - type
+        - pattern
+        - initialState
+    FlowAction:
+      oneOf:
+        - type: object
+          properties:
+            type:
+              type: string
+              enum:
+                - reply_text
+            text:
+              type: string
+              minLength: 1
+              maxLength: 4096
+          required:
+            - type
+            - text
+        - type: object
+          properties:
+            type:
+              type: string
+              enum:
+                - reply_menu
+            header:
+              type: string
+              maxLength: 120
+            body:
+              type: string
+              minLength: 1
+              maxLength: 2048
+            footer:
+              type: string
+              maxLength: 120
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  number:
+                    type: integer
+                    minimum: 1
+                    maximum: 99
+                  label:
+                    type: string
+                    minLength: 1
+                    maxLength: 120
+                  description:
+                    type: string
+                    maxLength: 160
+                required:
+                  - number
+                  - label
+              minItems: 1
+              maxItems: 20
+          required:
+            - type
+            - body
+            - items
+        - type: object
+          properties:
+            type:
+              type: string
+              enum:
+                - reply_poll
+            question:
+              type: string
+              minLength: 1
+              maxLength: 255
+            options:
+              type: array
+              items:
+                type: string
+                minLength: 1
+                maxLength: 100
+              minItems: 2
+              maxItems: 12
+            selectableCount:
+              type: integer
+              minimum: 1
+              maximum: 12
+              default: 1
+          required:
+            - type
+            - question
+            - options
+        - type: object
+          properties:
+            type:
+              type: string
+              enum:
+                - webhook_call
+            event:
+              type: string
+              minLength: 1
+              maxLength: 100
+            url:
+              type: string
+              format: uri
+            timeoutMs:
+              type: integer
+              minimum: 500
+              maximum: 10000
+              default: 3000
+          required:
+            - type
+            - event
+        - type: object
+          properties:
+            type:
+              type: string
+              enum:
+                - end
+            reason:
+              type: string
+              maxLength: 120
+          required:
+            - type
+    FlowTransition:
+      type: object
+      properties:
+        on:
+          type: string
+          enum:
+            - text
+            - menu_choice
+            - poll_vote
+            - webhook_ok
+            - webhook_error
+        match:
+          type: string
+          maxLength: 200
+        nextState:
+          type: string
+          minLength: 1
+          maxLength: 64
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/FlowAction"
+      required:
+        - on
+        - nextState
+    FlowStateDefinition:
+      type: object
+      properties:
+        onEnter:
+          type: array
+          items:
+            $ref: "#/components/schemas/FlowAction"
+        transitions:
+          type: array
+          items:
+            $ref: "#/components/schemas/FlowTransition"
+      required:
+        - transitions
+    FlowDefinition:
+      type: object
+      properties:
+        ttlSeconds:
+          type: integer
+          minimum: 30
+          maximum: 86400
+          default: 1800
+        triggers:
+          type: array
+          items:
+            $ref: "#/components/schemas/FlowTrigger"
+          minItems: 1
+        states:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/FlowStateDefinition"
+      required:
+        - triggers
+        - states
+    FlowVersionDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        flowId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        definition:
+          $ref: "#/components/schemas/FlowDefinition"
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - flowId
+        - version
+        - definition
+        - createdAt
+    FlowDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        appId:
+          type: string
+          format: uuid
+        sessionId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        name:
+          type: string
+        activeVersion:
+          type: integer
+          minimum: 1
+        isEnabled:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/FlowVersionDto"
+      required:
+        - id
+        - appId
+        - sessionId
+        - name
+        - activeVersion
+        - isEnabled
+        - createdAt
+    CreateFlowRequest:
+      type: object
+      properties:
+        appId:
+          type: string
+          format: uuid
+        sessionId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        name:
+          type: string
+          minLength: 2
+          maxLength: 120
+        definition:
+          $ref: "#/components/schemas/FlowDefinition"
+      required:
+        - appId
+        - name
+        - definition
+    CreateFlowVersionRequest:
+      type: object
+      properties:
+        definition:
+          $ref: "#/components/schemas/FlowDefinition"
+        activate:
+          type: boolean
+          default: true
+      required:
+        - definition
+    ToggleFlowRequest:
+      type: object
+      properties:
+        isEnabled:
+          type: boolean
+      required:
+        - isEnabled
+    WahaInboundAck:
+      type: object
+      properties:
+        received:
+          type: boolean
+          enum:
+            - true
+        deduplicated:
+          type: boolean
+      required:
+        - received
+        - deduplicated
+    WahaInboundWebhook:
+      type: object
+      properties:
+        event:
+          type: string
+          minLength: 1
+        session:
+          type: string
+          minLength: 1
+        engine:
+          type:
+            - string
+            - "null"
+        payload:
+          type: object
+          additionalProperties: {}
+        me:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type:
+                - string
+                - "null"
+            pushName:
+              type:
+                - string
+                - "null"
+      required:
+        - event
+        - session
+        - payload
+    OutboxEventStatus:
+      type: string
+      enum:
+        - pending
+        - dispatched
+        - delivered
+        - dlq
+    OutboxDlqItemDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        appId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - outbound_job
+            - webhook
+        eventType:
+          type: string
+        payload:
+          type: object
+          additionalProperties: {}
+        status:
+          $ref: "#/components/schemas/OutboxEventStatus"
+        attempts:
+          type: integer
+        nextRetryAt:
+          type: string
+          format: date-time
+        lastError:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - appId
+        - kind
+        - eventType
+        - payload
+        - status
+        - attempts
+        - nextRetryAt
+        - lastError
+        - createdAt
+    ReplayDlqResponseData:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - pending
+        requeuedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - status
+        - requeuedAt
+    AuditLogDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        actorType:
+          type: string
+        actorId:
+          type: string
+        action:
+          type: string
+        targetType:
+          type: string
+        targetId:
+          type: string
+        requestId:
+          type: string
+        meta:
+          type: object
+          additionalProperties: {}
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - actorType
+        - actorId
+        - action
+        - targetType
+        - targetId
+        - requestId
+        - meta
+        - createdAt
+    SessionMetricRow:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        label:
+          type: string
+        status:
+          type: string
+        outbound24h:
+          type: integer
+        inbound24h:
+          type: integer
+        failed24h:
+          type: integer
+      required:
+        - sessionId
+        - label
+        - status
+        - outbound24h
+        - inbound24h
+        - failed24h
+    MetricsSummaryDto:
+      type: object
+      properties:
+        window:
+          type: string
+          enum:
+            - 24h
+        messagesOutbound24h:
+          type: integer
+        messagesInbound24h:
+          type: integer
+        messagesFailed24h:
+          type: integer
+        dlqCount:
+          type: integer
+        activeSessionsCount:
+          type: integer
+        timelockedSessionsCount:
+          type: integer
+        perSession:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionMetricRow"
+      required:
+        - window
+        - messagesOutbound24h
+        - messagesInbound24h
+        - messagesFailed24h
+        - dlqCount
+        - activeSessionsCount
+        - timelockedSessionsCount
+        - perSession
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        driver:
+          type: string
+          enum:
+            - waha_gows
+            - baileys
+            - meta_cloud
+        db:
+          type: string
+          enum:
+            - up
+        redis:
+          type: string
+          enum:
+            - up
+      required:
+        - status
+        - driver
+        - db
+        - redis
+    RevokePairingLinksResponseData:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        revokedCount:
+          type: integer
+          minimum: 0
+      required:
+        - sessionId
+        - revokedCount
+  parameters: {}
+paths:
+  /api/v1/auth/login:
+    post:
+      tags:
+        - Auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Session admin créée (cookie HttpOnly)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/LoginResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "401":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/auth/logout:
+    post:
+      tags:
+        - Auth
+      security: &a1
+        - adminCookie: []
+      responses:
+        "200":
+          description: Session révoquée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/LogoutResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/auth/me:
+    get:
+      tags:
+        - Auth
+      security: *a1
+      responses:
+        "200":
+          description: Admin authentifié
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/AdminUserDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "401":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/apps:
+    get:
+      tags:
+        - Apps
+      security: *a1
+      parameters:
+        - schema:
+            type: integer
+            minimum: 1
+            default: 1
+          required: false
+          name: page
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          required: false
+          name: perPage
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: sessionId
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: appId
+          in: query
+        - schema:
+            $ref: "#/components/schemas/MessageDirection"
+          required: false
+          name: direction
+          in: query
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+          required: false
+          name: status
+          in: query
+      responses:
+        "200":
+          description: Liste paginée des applications
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AppDto"
+                  error:
+                    type: "null"
+                  meta:
+                    allOf:
+                      - $ref: "#/components/schemas/ResponseMeta"
+                      - type: object
+                        properties: {}
+                        required:
+                          - pagination
+                required:
+                  - success
+                  - data
+                  - meta
+    post:
+      tags:
+        - Apps
+      security: *a1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAppRequest"
+      responses:
+        "201":
+          description: Application créée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/AppDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "422":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/apps/{id}:
+    get:
+      tags:
+        - Apps
+      security: *a1
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      responses:
+        "200":
+          description: Détail application
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/AppDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "404":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    patch:
+      tags:
+        - Apps
+      security: *a1
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAppRequest"
+      responses:
+        "200":
+          description: Application mise à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/AppDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/apps/{id}/keys:
+    post:
+      tags:
+        - Apps
+      security: *a1
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApiKeyRequest"
+      responses:
+        "201":
+          description: Clé API générée (affichée une seule fois)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CreateApiKeyResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+    get:
+      tags:
+        - Apps
+      security: &a2
+        - adminCookie: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      responses:
+        "200":
+          description: Liste des clés API d’une application (sans secret en clair)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ApiKeyDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "404":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/apps/{id}/keys/{keyId}:
+    delete:
+      tags:
+        - Apps
+      security: *a1
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: keyId
+          in: path
+      responses:
+        "200":
+          description: Clé API révoquée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/RevokeApiKeyResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/apps/{id}/quotas/{sessionId}:
+    put:
+      tags:
+        - Apps
+      security: *a1
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: sessionId
+          in: path
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpsertQuotaRequest"
+      responses:
+        "200":
+          description: Quota configuré
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/QuotaDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/sessions:
+    get:
+      tags:
+        - Sessions
+      security: *a1
+      parameters:
+        - schema:
+            type: integer
+            minimum: 1
+            default: 1
+          required: false
+          name: page
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          required: false
+          name: perPage
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: sessionId
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: appId
+          in: query
+        - schema:
+            $ref: "#/components/schemas/MessageDirection"
+          required: false
+          name: direction
+          in: query
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+          required: false
+          name: status
+          in: query
+      responses:
+        "200":
+          description: Sessions WhatsApp
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/WaSessionDto"
+                  error:
+                    type: "null"
+                  meta:
+                    allOf:
+                      - $ref: "#/components/schemas/ResponseMeta"
+                      - type: object
+                        properties: {}
+                        required:
+                          - pagination
+                required:
+                  - success
+                  - data
+                  - meta
+    post:
+      tags:
+        - Sessions
+      security: *a1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSessionRequest"
+      responses:
+        "201":
+          description: Session créée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/WaSessionDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/sessions/{id}:
+    get:
+      tags:
+        - Sessions
+      security: *a1
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      responses:
+        "200":
+          description: Détail session
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/WaSessionDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+    patch:
+      tags:
+        - Sessions
+      security: *a1
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSessionRequest"
+      responses:
+        "200":
+          description: Session modifiée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/WaSessionDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/sessions/{id}/pairing-links:
+    post:
+      tags:
+        - Pairing
+      security: *a1
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      responses:
+        "201":
+          description: Lien QR signé éphémère généré (ttl 180s)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CreatePairingLinkResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "503":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    delete:
+      tags:
+        - Pairing
+      security: *a2
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      responses:
+        "200":
+          description: Liens QR actifs révoqués pour cette session
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/RevokePairingLinksResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "404":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/pairing/claim:
+    post:
+      tags:
+        - Pairing
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClaimPairingRequest"
+      responses:
+        "200":
+          description: Verrou mono-spectateur acquis (cookie HttpOnly; SameSite=Strict)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/ClaimPairingResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "409":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "410":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/pairing/stream:
+    get:
+      tags:
+        - Pairing
+      security:
+        - pairingCookie: []
+      responses:
+        "200":
+          description: "Flux SSE QR temps réel (Cache-Control: no-store)"
+        "401":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/messages:
+    post:
+      tags:
+        - Messaging
+      security: &a3
+        - apiKeyBearer: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: idempotency-key
+          in: header
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+      responses:
+        "202":
+          description: Message accepté en file anti-ban (202 Accepted)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/SendMessageAcceptedData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "409":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/messages/{id}:
+    get:
+      tags:
+        - Messaging
+      security: *a3
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      responses:
+        "200":
+          description: Statut détaillé du message
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/MessageDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "404":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/flows:
+    get:
+      tags:
+        - Flows
+      security: &a4
+        - adminCookie: []
+      parameters:
+        - schema:
+            type: integer
+            minimum: 1
+            default: 1
+          required: false
+          name: page
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          required: false
+          name: perPage
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: sessionId
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: appId
+          in: query
+        - schema:
+            $ref: "#/components/schemas/MessageDirection"
+          required: false
+          name: direction
+          in: query
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+          required: false
+          name: status
+          in: query
+      responses:
+        "200":
+          description: Liste des flows et triggers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/FlowDto"
+                  error:
+                    type: "null"
+                  meta:
+                    allOf:
+                      - $ref: "#/components/schemas/ResponseMeta"
+                      - type: object
+                        properties: {}
+                        required:
+                          - pagination
+                required:
+                  - success
+                  - data
+                  - meta
+    post:
+      tags:
+        - Flows
+      security: *a4
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFlowRequest"
+      responses:
+        "201":
+          description: Flow créé (v1)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/FlowDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/flows/{id}:
+    get:
+      tags:
+        - Flows
+      security: *a4
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      responses:
+        "200":
+          description: Détail flow + versions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/FlowDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/flows/{id}/versions:
+    post:
+      tags:
+        - Flows
+      security: *a4
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFlowVersionRequest"
+      responses:
+        "201":
+          description: Nouvelle version publiée
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/FlowVersionDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/flows/{id}/toggle:
+    patch:
+      tags:
+        - Flows
+      security: *a4
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ToggleFlowRequest"
+      responses:
+        "200":
+          description: Statut activation mis à jour
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/FlowDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+  /internal/webhooks/waha:
+    post:
+      tags:
+        - Webhooks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WahaInboundWebhook"
+      responses:
+        "200":
+          description: Webhook WAHA ingéré
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/WahaInboundAck"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "401":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/webhooks/dlq:
+    get:
+      tags:
+        - Webhooks
+      security: *a4
+      parameters:
+        - schema:
+            type: integer
+            minimum: 1
+            default: 1
+          required: false
+          name: page
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          required: false
+          name: perPage
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: sessionId
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: appId
+          in: query
+        - schema:
+            $ref: "#/components/schemas/MessageDirection"
+          required: false
+          name: direction
+          in: query
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+          required: false
+          name: status
+          in: query
+      responses:
+        "200":
+          description: Événements en Dead Letter Queue
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/OutboxDlqItemDto"
+                  error:
+                    type: "null"
+                  meta:
+                    allOf:
+                      - $ref: "#/components/schemas/ResponseMeta"
+                      - type: object
+                        properties: {}
+                        required:
+                          - pagination
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/webhooks/dlq/{id}/replay:
+    post:
+      tags:
+        - Webhooks
+      security: *a4
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      responses:
+        "200":
+          description: Événement DLQ remis en file
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/ReplayDlqResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/logs/messages:
+    get:
+      tags:
+        - Observability
+      security: *a4
+      parameters:
+        - schema:
+            type: integer
+            minimum: 1
+            default: 1
+          required: false
+          name: page
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          required: false
+          name: perPage
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: sessionId
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: appId
+          in: query
+        - schema:
+            $ref: "#/components/schemas/MessageDirection"
+          required: false
+          name: direction
+          in: query
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+          required: false
+          name: status
+          in: query
+      responses:
+        "200":
+          description: Historique paginé des messages
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MessageDto"
+                  error:
+                    type: "null"
+                  meta:
+                    allOf:
+                      - $ref: "#/components/schemas/ResponseMeta"
+                      - type: object
+                        properties: {}
+                        required:
+                          - pagination
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/logs/audit:
+    get:
+      tags:
+        - Observability
+      security: *a4
+      parameters:
+        - schema:
+            type: integer
+            minimum: 1
+            default: 1
+          required: false
+          name: page
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          required: false
+          name: perPage
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: sessionId
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: appId
+          in: query
+        - schema:
+            $ref: "#/components/schemas/MessageDirection"
+          required: false
+          name: direction
+          in: query
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+          required: false
+          name: status
+          in: query
+      responses:
+        "200":
+          description: Journal d’audit administratif
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AuditLogDto"
+                  error:
+                    type: "null"
+                  meta:
+                    allOf:
+                      - $ref: "#/components/schemas/ResponseMeta"
+                      - type: object
+                        properties: {}
+                        required:
+                          - pagination
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/metrics/summary:
+    get:
+      tags:
+        - Observability
+      security: *a4
+      responses:
+        "200":
+          description: Métriques agrégées 24h
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/MetricsSummaryDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+  /api/v1/events/stream:
+    get:
+      tags:
+        - Observability
+      security: *a4
+      responses:
+        "200":
+          description: Flux SSE événements temps réel
+        "401":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /health:
+    get:
+      tags:
+        - Observability
+      responses:
+        "200":
+          description: Sonde de santé API, base PostgreSQL et Redis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: Erreur normalisée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/quotas:
+    get:
+      tags:
+        - Apps
+      security: *a2
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: appId
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: sessionId
+          in: query
+      responses:
+        "200":
+          description: Liste des quotas (app × session)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/QuotaDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+webhooks: {}

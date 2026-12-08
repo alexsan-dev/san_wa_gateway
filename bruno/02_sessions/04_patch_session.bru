@@ -1,0 +1,28 @@
+meta {
+  name: Patch Session
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/sessions/{{sessionId}}
+  body: json
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+body:json {
+  {
+    "label": "Session Bruno E2E Updated"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.label: eq Session Bruno E2E Updated
+  res.body.meta.request_id: isDefined
+}

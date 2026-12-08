@@ -1,0 +1,22 @@
+meta {
+  name: Revoke API Key
+  type: http
+  seq: 7
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/apps/{{appId}}/keys/{{keyId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.revokedAt: isDefined
+  res.body.meta.request_id: isDefined
+}

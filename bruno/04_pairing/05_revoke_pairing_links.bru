@@ -1,0 +1,22 @@
+meta {
+  name: Revoke Active Pairing Links
+  type: http
+  seq: 5
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/sessions/{{sessionId}}/pairing-links
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.sessionId: eq {{sessionId}}
+  res.body.meta.request_id: isDefined
+}

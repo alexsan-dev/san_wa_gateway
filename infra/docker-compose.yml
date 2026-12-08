@@ -1,0 +1,150 @@
+networks:
+  internal:
+    driver: bridge
+    internal: true
+  edge:
+    driver: bridge
+
+volumes:
+  pg_data:
+  redis_data:
+  waha_sessions:
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-san_wa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-san_wa_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-san_whatsapp_api}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    mem_limit: 512m
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-san_wa} -d ${POSTGRES_DB:-san_whatsapp_api}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '192mb', '--maxmemory-policy', 'noeviction']
+    volumes:
+      - redis_data:/data
+    networks:
+      - internal
+    mem_limit: 256m
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  waha:
+    image: ${WAHA_IMAGE:-devlikeapro/waha:gows}
+    restart: unless-stopped
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WHATSAPP_API_HOSTNAME: 0.0.0.0
+      WAHA_API_KEY: ${WAHA_API_KEY:-dev_waha_key}
+      WHATSAPP_API_KEY_EXCLUDE_PATH: ping,health
+      WAHA_DASHBOARD_ENABLED: 'false'
+      WHATSAPP_SWAGGER_ENABLED: 'false'
+      WAHA_PRINT_QR: 'false'
+      WHATSAPP_HOOK_URL: http://api:3333/internal/webhooks/waha
+      WHATSAPP_HOOK_EVENTS: message,message.reaction,session.status,poll.vote
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_SECRET:-dev_waha_webhook_secret_32chars_min}
+    volumes:
+      - waha_sessions:/app/.sessions
+    networks:
+      - internal
+      - edge
+    mem_limit: 1280m
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fsS http://127.0.0.1:3000/ping >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile.api
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-san_wa}:${POSTGRES_PASSWORD:-san_wa_dev}@postgres:5432/${POSTGRES_DB:-san_whatsapp_api}
+      REDIS_URL: redis://redis:6379/2
+      WAHA_BASE_URL: http://waha:3000
+      API_PORT: 3333
+      API_HOST: 0.0.0.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      waha:
+        condition: service_healthy
+    networks:
+      - internal
+      - edge
+    mem_limit: 384m
+
+  worker:
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile.api
+    command: ['node', 'apps/api/dist/worker.js']
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-san_wa}:${POSTGRES_PASSWORD:-san_wa_dev}@postgres:5432/${POSTGRES_DB:-san_whatsapp_api}
+      REDIS_URL: redis://redis:6379/2
+      WAHA_BASE_URL: http://waha:3000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      waha:
+        condition: service_healthy
+    networks:
+      - internal
+      - edge
+    mem_limit: 384m
+
+  dashboard:
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile.dashboard
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+    depends_on:
+      - api
+    networks:
+      - internal
+      - edge
+    mem_limit: 384m
+
+  proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - '${PROXY_BIND_ADDR:-127.0.0.1}:${PROXY_BIND_PORT:-3000}:80'
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api
+      - dashboard
+    networks:
+      - edge
+    mem_limit: 128m

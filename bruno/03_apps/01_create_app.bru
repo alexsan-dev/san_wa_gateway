@@ -1,0 +1,36 @@
+meta {
+  name: Create App
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/apps
+  body: json
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+body:json {
+  {
+    "name": "App Test E2E",
+    "webhookUrl": "http://127.0.0.1:4999/webhook",
+    "webhookSecret": "secret_webhook_test_32_characters"
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.success: eq true
+  res.body.data.id: isDefined
+  res.body.meta.request_id: isDefined
+}
+
+script:post-response {
+  if (res.body?.data?.id) {
+    bru.setEnvVar("appId", res.body.data.id);
+  }
+}

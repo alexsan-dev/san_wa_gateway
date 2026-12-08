@@ -1,0 +1,33 @@
+meta {
+  name: Claim Pairing Token
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/pairing/claim
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "token": "{{pairToken}}"
+  }
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.sessionId: eq {{sessionId}}
+  res.body.meta.request_id: isDefined
+}
+
+script:post-response {
+  const sc = res.headers['set-cookie'];
+  const list = Array.isArray(sc) ? sc : (sc ? [sc] : []);
+  for (const c of list) {
+    const m = String(c).match(/(san_pair_session=[^;]+)/);
+    if (m) bru.setEnvVar("pairCookie", m[1]);
+  }
+}

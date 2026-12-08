@@ -1,0 +1,34 @@
+meta {
+  name: Create API Key (Temp for Revoke Test)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/v1/apps/{{appId}}/keys
+  body: json
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+body:json {
+  {
+    "scopes": ["messages:write", "messages:read"]
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.success: eq true
+  res.body.data.plainKey: isDefined
+  res.body.meta.request_id: isDefined
+}
+
+script:post-response {
+  if (res.body?.data?.apiKey?.id) {
+    bru.setEnvVar("keyId", res.body.data.apiKey.id);
+  }
+}

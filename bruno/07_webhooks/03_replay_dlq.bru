@@ -1,0 +1,23 @@
+meta {
+  name: Replay DLQ Webhook Event
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/webhooks/dlq/{{dlqId}}/replay
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.status: eq pending
+  res.body.data.requeuedAt: isDefined
+  res.body.meta.request_id: isDefined
+}

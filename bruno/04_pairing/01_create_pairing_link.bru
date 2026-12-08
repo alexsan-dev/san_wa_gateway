@@ -1,0 +1,31 @@
+meta {
+  name: Create Pairing Link
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/sessions/{{sessionId}}/pairing-links
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 201
+  res.body.success: eq true
+  res.body.data.pairUrl: isDefined
+  res.body.data.ttlSeconds: eq 180
+  res.body.meta.request_id: isDefined
+}
+
+script:post-response {
+  const url = res.body?.data?.pairUrl ?? "";
+  const idx = url.indexOf("#t=");
+  if (idx !== -1) {
+    bru.setEnvVar("pairToken", url.slice(idx + 3));
+  }
+}

@@ -1,0 +1,22 @@
+meta {
+  name: Get Flow
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/flows/{{flowId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.id: eq {{flowId}}
+  res.body.meta.request_id: isDefined
+}

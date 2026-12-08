@@ -1,0 +1,22 @@
+meta {
+  name: List Flows
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/flows?page=1&perPage=20
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.meta.pagination.current_page: eq 1
+  res.body.meta.request_id: isDefined
+}

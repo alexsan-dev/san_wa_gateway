@@ -1,0 +1,164 @@
+import type { ApiKeyScope } from '@san/contracts';
+import { and, eq, gt, isNull } from 'drizzle-orm';
+import type { FastifyRequest } from 'fastify';
+import type { Redis } from 'ioredis';
+import { apiKeyCacheKey, sha256Hex } from '../../../infrastructure/crypto/secrets.js';
+import { schema, type DbClient } from '../../../infrastructure/db/client.js';
+import { AppError } from '../errors/app-error.js';
+
+export const ADMIN_SESSION_COOKIE = 'san_admin_session';
+export const PAIRING_SESSION_COOKIE = 'san_pair_session';
+const LAST_USED_TOUCH_INTERVAL_MS = 60_000;
+const API_KEY_CACHE_TTL_SECONDS = 30;
+const apiKeyTouchAt = new Map<string, number>();
+
+interface CachedApiKeyRecord {
+  readonly keyId: string;
+  readonly appId: string;
+  readonly appName: string;
+  readonly appStatus: string;
+  readonly scopes: string[];
+}
+
+export function buildRequireAdmin(db: DbClient) {
+  return async function requireAdmin(req: FastifyRequest): Promise<void> {
+    const rawCookie = req.cookies?.[ADMIN_SESSION_COOKIE];
+    if (!rawCookie || rawCookie.length < 32) {
+      throw new AppError('UNAUTHORIZED', 'Session administrateur requise.');
+    }
+
+    const tokenHash = sha256Hex(rawCookie);
+    const now = new Date();
+
+    const rows = await db
+      .select({
+        sessionId: schema.adminSessions.id,
+        adminUserId: schema.adminUsers.id,
+        email: schema.adminUsers.email,
+        role: schema.adminUsers.role,
+        totpEnabled: schema.adminUsers.totpEnabled,
+        createdAt: schema.adminUsers.createdAt,
+      })
+      .from(schema.adminSessions)
+      .innerJoin(schema.adminUsers, eq(schema.adminSessions.adminUserId, schema.adminUsers.id))
+      .where(
+        and(
+          eq(schema.adminSessions.tokenHash, tokenHash),
+          isNull(schema.adminSessions.revokedAt),
+          gt(schema.adminSessions.expiresAt, now)
+        )
+      )
+      .limit(1);
+
+    const found = rows[0];
+    if (!found) {
+      throw new AppError('UNAUTHORIZED', 'Session administrateur expirée ou révoquée.');
+    }
+
+    req.adminUser = found;
+  };
+}
+
+export function buildRequireApiKey(db: DbClient, requiredScope?: ApiKeyScope, redis?: Redis) {
+  return async function requireApiKey(req: FastifyRequest): Promise<void> {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      throw new AppError('UNAUTHORIZED', 'En-tête Authorization Bearer requis.');
+    }
+
+    const rawKey = authHeader.slice('Bearer '.length).trim();
+    if (rawKey.length < 24) {
+      throw new AppError('UNAUTHORIZED', 'Clé API invalide.');
+    }
+
+    const keyHash = sha256Hex(rawKey);
+    const cacheKey = apiKeyCacheKey(keyHash);
+    let match: CachedApiKeyRecord | undefined;
+
+    if (redis) {
+      const cachedRaw = await redis.get(cacheKey);
+      if (cachedRaw) {
+        match = JSON.parse(cachedRaw) as CachedApiKeyRecord;
+      }
+    }
+
+    if (!match) {
+      const rows = await db
+        .select({
+          keyId: schema.apiKeys.id,
+          appId: schema.apps.id,
+          appName: schema.apps.name,
+          appStatus: schema.apps.status,
+          scopes: schema.apiKeys.scopes,
+        })
+        .from(schema.apiKeys)
+        .innerJoin(schema.apps, eq(schema.apiKeys.appId, schema.apps.id))
+        .where(and(eq(schema.apiKeys.keyHash, keyHash), isNull(schema.apiKeys.revokedAt)))
+        .limit(1);
+
+      match = rows[0];
+      if (!match) {
+        throw new AppError('UNAUTHORIZED', 'Clé API introuvable ou révoquée.');
+      }
+      if (redis && match.appStatus === 'active') {
+        await redis.set(cacheKey, JSON.stringify(match), 'EX', API_KEY_CACHE_TTL_SECONDS);
+      }
+    }
+
+    if (match.appStatus !== 'active') {
+      throw new AppError('FORBIDDEN', 'Application suspendue.');
+    }
+
+    const scopes = match.scopes as ApiKeyScope[];
+    if (requiredScope && !scopes.includes(requiredScope)) {
+      throw new AppError('FORBIDDEN', `Scope manquant: ${requiredScope}`);
+    }
+
+    const nowMs = Date.now();
+    const prevTouch = apiKeyTouchAt.get(match.keyId) ?? 0;
+    if (nowMs - prevTouch >= LAST_USED_TOUCH_INTERVAL_MS) {
+      apiKeyTouchAt.set(match.keyId, nowMs);
+      void db
+        .update(schema.apiKeys)
+        .set({ lastUsedAt: new Date(nowMs) })
+        .where(eq(schema.apiKeys.id, match.keyId))
+        .catch(() => {});
+    }
+
+    req.apiApp = {
+      appId: match.appId,
+      keyId: match.keyId,
+      appName: match.appName,
+      scopes,
+    };
+  };
+}
+
+export function buildRequirePairingSession(redis: Redis) {
+  return async function requirePairingSession(req: FastifyRequest): Promise<void> {
+    const rawCookie = req.cookies?.[PAIRING_SESSION_COOKIE];
+    if (!rawCookie || rawCookie.length < 32) {
+      throw new AppError('UNAUTHORIZED', 'Session d’appairage QR absente.');
+    }
+
+    const sessionHash = sha256Hex(rawCookie);
+    const serialized = await redis.get(`pair:sess:${sessionHash}`);
+    if (!serialized) {
+      throw new AppError('PAIRING_TOKEN_EXPIRED', 'Session d’appairage expirée ou fermée.');
+    }
+
+    const parsed = JSON.parse(serialized) as {
+      tokenId: string;
+      sessionId: string;
+      viewerId: string;
+      expiresAt: string;
+    };
+
+    const lockOwner = await redis.get(`pair:lock:${parsed.tokenId}`);
+    if (!lockOwner || lockOwner !== parsed.viewerId) {
+      throw new AppError('PAIRING_ALREADY_CLAIMED', 'Verrou mono-spectateur perdu ou repris.');
+    }
+
+    req.pairingSession = parsed;
+  };
+}

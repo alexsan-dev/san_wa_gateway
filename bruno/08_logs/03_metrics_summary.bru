@@ -1,0 +1,22 @@
+meta {
+  name: Get Metrics Summary
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/metrics/summary
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.window: eq 24h
+  res.body.meta.request_id: isDefined
+}

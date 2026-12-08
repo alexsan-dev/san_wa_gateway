@@ -1,0 +1,72 @@
+meta {
+  name: Publish New Flow Version
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/v1/flows/{{flowId}}/versions
+  body: json
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+body:json {
+  {
+    "activate": true,
+    "definition": {
+      "ttlSeconds": 1800,
+      "triggers": [
+        {
+          "type": "keyword",
+          "pattern": "pack",
+          "initialState": "choose_pack"
+        }
+      ],
+      "states": {
+        "choose_pack": {
+          "onEnter": [
+            {
+              "type": "reply_menu",
+              "header": "Nos Offres v2",
+              "body": "Choisissez votre pack :",
+              "items": [
+                { "number": 1, "label": "Pack Starter" },
+                { "number": 2, "label": "Pack Pro" }
+              ]
+            }
+          ],
+          "transitions": [
+            {
+              "on": "menu_choice",
+              "match": "1",
+              "nextState": "done",
+              "actions": [
+                { "type": "reply_text", "text": "Merci pour votre choix Pack Starter." }
+              ]
+            }
+          ]
+        },
+        "done": {
+          "transitions": [
+            {
+              "on": "text",
+              "nextState": "done",
+              "actions": [{ "type": "end" }]
+            }
+          ]
+        }
+      }
+    }
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.body.success: eq true
+  res.body.data.version: eq 2
+  res.body.meta.request_id: isDefined
+}

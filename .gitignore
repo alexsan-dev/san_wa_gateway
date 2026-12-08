@@ -1,0 +1,44 @@
+# --- ANTIGRAVITY AI ISOLATION (san_*) ---
+# Espace souverain local Antigravity (Zéro fuite Git de configuration locale)
+/.agents/
+/GEMINI.md
+
+# Hygiène Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Résidus tiers archivés
+/.claude/
+/CLAUDE.md
+/.opencode/
+/.poolside/
+/.cursor/
+/.cursorrules/
+/.windsurf/
+/.windsurfrules/
+/.copilot/
+# ----------------------------------------
+
+# --- PROJECT MONOREPO (SAN WhatsApp Gateway) ---
+node_modules/
+.pnpm-store/
+dist/
+build/
+.next/
+out/
+.turbo/
+coverage/
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+!.env.example
+*.log
+.DS_Store
+Thumbs.db
+.env.deploy
+test-results/
+playwright-report/
+design/
+roadmaps/
