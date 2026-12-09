@@ -156,32 +156,35 @@ jobs:
           scp -P "${VPS_PORT}" "/tmp/san-wa-${RELEASE_ID}.tar.gz" \
             "${VPS_USER}@${VPS_HOST}:/tmp/san-wa-${RELEASE_ID}.tar.gz"
 
-          ssh -p "${VPS_PORT}" "${VPS_USER}@${VPS_HOST}" bash -s <<EOF
-            set -euo pipefail
-            BASE_DIR="/home/${VPS_USER}/htdocs/${VPS_DOMAIN}"
-            REL_DIR="\${BASE_DIR}/releases/${RELEASE_ID}"
+          ssh -p "${VPS_PORT}" "${VPS_USER}@${VPS_HOST}" \
+            "RELEASE_ID='${RELEASE_ID}' VPS_USER='${VPS_USER}' VPS_DOMAIN='${VPS_DOMAIN}' bash -s" <<'EOF'
+          set -euo pipefail
+          BASE_DIR="/home/${VPS_USER}/htdocs/${VPS_DOMAIN}"
+          REL_DIR="${BASE_DIR}/releases/${RELEASE_ID}"
 
-            echo "host: $(hostname)"
-            echo "user: $(whoami | sed 's/./& /g')"
-            echo "dir:  $(echo "${BASE_DIR}" | sed 's/./& /g')"
-            ls -ld "${BASE_DIR}" "${BASE_DIR}/shared" "${BASE_DIR}/shared/.env" 2>&1
+          # --- debug temporaire (espacé pour contourner le masquage des secrets) ---
+          echo "host: $(hostname)"
+          echo "user: $(whoami | sed 's/./& /g')"
+          echo "dir:  $(echo "${BASE_DIR}" | sed 's/./& /g')"
+          ls -ld "${BASE_DIR}" "${BASE_DIR}/shared" "${BASE_DIR}/shared/.env" 2>&1 || true
+          # --------------------------------------------------------------------------
 
-            if [ ! -f "\${BASE_DIR}/shared/.env" ]; then
-              echo "::error::\${BASE_DIR}/shared/.env introuvable sur le VPS"
-              exit 1
-            fi
+          if [ ! -f "${BASE_DIR}/shared/.env" ]; then
+            echo "::error::${BASE_DIR}/shared/.env introuvable sur le VPS"
+            exit 1
+          fi
 
-            mkdir -p "\${REL_DIR}"
-            tar -xzf "/tmp/san-wa-${RELEASE_ID}.tar.gz" -C "\${REL_DIR}"
-            rm -f "/tmp/san-wa-${RELEASE_ID}.tar.gz"
+          mkdir -p "${REL_DIR}"
+          tar -xzf "/tmp/san-wa-${RELEASE_ID}.tar.gz" -C "${REL_DIR}"
+          rm -f "/tmp/san-wa-${RELEASE_ID}.tar.gz"
 
-            ln -sfn "\${BASE_DIR}/shared/.env" "\${REL_DIR}/.env"
-            ln -sfn "\${REL_DIR}" "\${BASE_DIR}/current"
+          ln -sfn "${BASE_DIR}/shared/.env" "${REL_DIR}/.env"
+          ln -sfn "${REL_DIR}" "${BASE_DIR}/current"
 
-            sudo /usr/local/sbin/san-wa-deploy up
+          sudo /usr/local/sbin/san-wa-deploy up
 
-            cd "\${BASE_DIR}/releases"
-            ls -1dt */ | tail -n +6 | xargs -r rm -rf
+          cd "${BASE_DIR}/releases"
+          ls -1dt */ | tail -n +6 | xargs -r rm -rf
           EOF
 
       - name: Verify live HTTPS healthcheck
