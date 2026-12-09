@@ -1,14 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 64" width="320" height="64" fill="none" role="img" aria-labelledby="san-wa-light-title">
-  <title id="san-wa-light-title">SAN WhatsApp Gateway (Light Canvas)</title>
-  <g transform="translate(2 2) scale(0.9375)">
-    <rect x="2" y="2" width="60" height="60" rx="14" stroke="#0F172A" stroke-opacity="0.2" stroke-width="2" />
-    <path d="M14 15H50V43H27L16 50V43H14V15Z" stroke="#047857" stroke-width="4" stroke-linejoin="round" />
-    <path d="M23 29H32L41 23" stroke="#0F172A" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
-    <path d="M32 29L41 35" stroke="#047857" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
-    <circle cx="23" cy="29" r="3.5" fill="#0F172A" />
-    <circle cx="41" cy="23" r="3" fill="#0F172A" />
-    <circle cx="41" cy="35" r="3.5" fill="#047857" />
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="220" viewBox="0 0 900 220" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">san_wa_gateway — Logo Light Theme</title>
+  <desc id="desc">Logo horizontal SAN Series pour san_wa_gateway (thème clair) : châssis Swiss Precision et module relais Emerald Deep.</desc>
+
+  <!-- SAN Series Swiss Precision Chassis (160x160 on 8px grid) -->
+  <g transform="translate(28 30)">
+    <path d="M24 16H108V40H40V92H16V24L24 16Z" fill="#09090B"/>
+    <path d="M120 68H144V136L136 144H52V120H120V68Z" fill="#09090B"/>
+    <path d="M120 16H136L144 24V56H120V16Z" fill="#A1A1AA"/>
+    <path d="M16 104H40V144H24L16 136V104Z" fill="#A1A1AA"/>
+    <path d="M52 54H108L112 58V92L108 96H66L54 108V96H52L48 92V58L52 54Z" fill="#059669"/>
+    <rect x="60" y="71" width="8" height="8" fill="#FFFFFF"/>
+    <rect x="76" y="71" width="8" height="8" fill="#FFFFFF"/>
+    <rect x="92" y="71" width="8" height="8" fill="#FFFFFF"/>
   </g>
-  <text x="76" y="33" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="24" font-weight="700" letter-spacing="-0.02em" fill="#0F172A">SAN WA</text>
-  <text x="77" y="50" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, monospace" font-size="11" font-weight="600" letter-spacing="0.18em" fill="#047857">GATEWAY</text>
+
+  <!-- Wordmark -->
+  <text x="220" y="114" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="74" font-weight="800" letter-spacing="-2.4" fill="#09090B">san<tspan fill="#059669">_</tspan>wa<tspan fill="#059669">_</tspan>gateway</text>
+
+  <!-- Swiss Precision Divider -->
+  <rect x="222" y="134" width="64" height="4" fill="#059669"/>
+  <rect x="294" y="135.5" width="548" height="1" fill="#E4E4E7"/>
+
+  <!-- Subtitle -->
+  <rect x="222" y="155" width="8" height="8" fill="#059669"/>
+  <text x="242" y="164" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="600" letter-spacing="2.4" fill="#52525B">SOVEREIGN WHATSAPP GATEWAY · ALEXSAN.PRO</text>
 </svg>

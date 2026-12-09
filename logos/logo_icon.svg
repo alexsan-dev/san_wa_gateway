@@ -1,10 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-labelledby="san-wa-icon-title">
-  <title id="san-wa-icon-title">SAN WhatsApp Gateway Icon</title>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0B0F19" stroke="#1F2937" stroke-width="2" />
-  <path d="M14 15H50V43H27L16 50V43H14V15Z" stroke="#10B981" stroke-width="4" stroke-linejoin="round" />
-  <path d="M23 29H32L41 23" stroke="#10B981" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M32 29L41 35" stroke="#0EA5E9" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
-  <circle cx="23" cy="29" r="3.5" fill="#10B981" />
-  <circle cx="41" cy="23" r="3" fill="#10B981" />
-  <circle cx="41" cy="35" r="3.5" fill="#0EA5E9" />
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">san_wa_gateway — Icône Officielle SAN Series</title>
+  <desc id="desc">Icône Swiss Precision SAN Series pour san_wa_gateway : châssis SAN monochrome et module relais WhatsApp Signal Emerald sur badge obsidienne.</desc>
+  <rect width="512" height="512" rx="96" fill="#09090B"/>
+  <rect x="8" y="8" width="496" height="496" rx="88" stroke="#27272A" stroke-width="2"/>
+  <g transform="translate(76 76) scale(2.25)">
+    <path d="M24 16H108V40H40V92H16V24L24 16Z" fill="#FAFAFA"/>
+    <path d="M120 68H144V136L136 144H52V120H120V68Z" fill="#FAFAFA"/>
+    <path d="M120 16H136L144 24V56H120V16Z" fill="#52525B"/>
+    <path d="M16 104H40V144H24L16 136V104Z" fill="#52525B"/>
+    <path d="M52 54H108L112 58V92L108 96H66L54 108V96H52L48 92V58L52 54Z" fill="#10B981"/>
+    <rect x="60" y="71" width="8" height="8" fill="#09090B"/>
+    <rect x="76" y="71" width="8" height="8" fill="#09090B"/>
+    <rect x="92" y="71" width="8" height="8" fill="#09090B"/>
+  </g>
 </svg>
