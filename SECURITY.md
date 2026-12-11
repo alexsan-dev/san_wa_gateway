@@ -28,12 +28,13 @@ Merci d'inclure autant d'informations que possible pour reproduire le problème 
 
 Avant d'exposer une instance en production :
 
-1. **Générez tous les secrets aléatoirement** dans un fichier hors dépôt (ex. `/home/<deploy-user>/shared/.env`, permissions `chmod 600`) :
+1. **Générez tous les secrets aléatoirement** dans un fichier hors dépôt (ex. `<APP_DIR>/shared/.env`, permissions `chmod 600`). Le provisionneur `./infra/scripts/provision-vps.sh` le fait automatiquement à la première installation :
    - `POSTGRES_PASSWORD` (aléatoire fort),
    - `ENCRYPTION_KEY` (`openssl rand -hex 32` — 64 caractères hexadécimaux),
    - `WAHA_API_KEY` et `WAHA_WEBHOOK_SECRET` (`openssl rand -hex 24`),
    - `ADMIN_SEED_EMAIL` et `ADMIN_SEED_PASSWORD` (modifiés dès la première connexion).
-2. **Conservez les bases hors réseau public :** `postgres` et `redis` restent sur le réseau Docker `internal` uniquement ; le conteneur `proxy` est lié sur `127.0.0.1:3000` uniquement.
-3. **Terminez TLS devant le proxy** (Nginx, Caddy, Traefik) avec HTTPS obligatoire, `proxy_buffering off` sur les flux SSE et `return 403` sur `/internal/`.
-4. **Ne rendez jamais WAHA public :** gardez `WAHA_DASHBOARD_ENABLED=false`, `WHATSAPP_SWAGGER_ENABLED=false`, `WAHA_PRINT_QR=false` et aucun port publié sur l'hôte pour `waha`.
-5. **Activez les sauvegardes PostgreSQL automatisées** (`pg_dump -Fc`, permissions `600`) et testez régulièrement leur restauration dans un conteneur éphémère.
+2. **Restreignez les privilèges du wrapper :** `/usr/local/sbin/san-wa-deploy` doit rester `root:root 0750`, `/etc/san-wa/gateway.conf` `root:root 0640`, et le compte de déploiement ne doit avoir qu'un sudoers `NOPASSWD` limité à ce wrapper. Réinstallez-le depuis le dépôt via `provision-vps.sh`, jamais par copie manuelle non versionnée.
+3. **Conservez les bases hors réseau public :** `postgres` et `redis` restent sur le réseau Docker `internal` uniquement ; le conteneur `proxy` est lié sur `127.0.0.1:3000` uniquement.
+4. **Terminez TLS devant le proxy** (Nginx, Caddy, Traefik) avec HTTPS obligatoire, `proxy_buffering off` sur les flux SSE et `return 403` sur `/internal/`.
+5. **Ne rendez jamais WAHA public :** gardez `WAHA_DASHBOARD_ENABLED=false`, `WHATSAPP_SWAGGER_ENABLED=false`, `WAHA_PRINT_QR=false` et aucun port publié sur l'hôte pour `waha`.
+6. **Activez les sauvegardes PostgreSQL automatisées** (`pg_dump -Fc`, permissions `600`) et testez régulièrement leur restauration dans un conteneur éphémère. Le wrapper installe le cron `03:15` UTC et génère un checksum `.sha256`.

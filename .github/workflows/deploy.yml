@@ -1,4 +1,4 @@
-name: CI & Zero-Downtime VPS Deploy
+name: CI & Atomic VPS Deploy
 
 on:
   push:
@@ -146,6 +146,41 @@ jobs:
           chmod 700 ~/.ssh
           ssh-keyscan -p "${VPS_PORT}" -H "${VPS_HOST}" >> ~/.ssh/known_hosts
 
+      - name: Resolve remote app directory and previous release
+        if: steps.check_secrets.outputs.enabled == 'true'
+        run: |
+          if ! REMOTE_APP_DIR="$(ssh -p "${VPS_PORT}" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
+            "sudo -n /usr/local/sbin/san-wa-deploy app-dir" 2>/dev/null)"; then
+            echo "::error::/usr/local/sbin/san-wa-deploy est absent ou non configuré sur le VPS."
+            echo "::error::Provisionnez le serveur : ./infra/scripts/provision-vps.sh --host ${VPS_HOST} --domain ${VPS_DOMAIN} --deploy-user ${VPS_USER}"
+            exit 1
+          fi
+          case "${REMOTE_APP_DIR}" in
+            /*) ;;
+            *)
+              echo "::error::Répertoire applicatif invalide renvoyé par le wrapper : ${REMOTE_APP_DIR}"
+              exit 1
+              ;;
+          esac
+          case "${REMOTE_APP_DIR}" in
+            *[!A-Za-z0-9._/-]*)
+              echo "::error::Répertoire applicatif invalide renvoyé par le wrapper : ${REMOTE_APP_DIR}"
+              exit 1
+              ;;
+          esac
+          REMOTE_APP_DIR="${REMOTE_APP_DIR%/}"
+          if [ -z "${REMOTE_APP_DIR}" ] || [ "${REMOTE_APP_DIR}" = "/" ]; then
+            echo "::error::Répertoire applicatif invalide renvoyé par le wrapper."
+            exit 1
+          fi
+          echo "REMOTE_APP_DIR=${REMOTE_APP_DIR}" >> "$GITHUB_ENV"
+
+          PREVIOUS_RELEASE="$(ssh -p "${VPS_PORT}" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
+            "sudo -n /usr/local/sbin/san-wa-deploy current-release" 2>/dev/null || true)"
+          echo "PREVIOUS_RELEASE=${PREVIOUS_RELEASE}" >> "$GITHUB_ENV"
+          echo "Répertoire applicatif : ${REMOTE_APP_DIR}"
+          echo "Release précédente    : ${PREVIOUS_RELEASE:-<aucune>}"
+
       - name: Package release archive & deploy atomically
         if: steps.check_secrets.outputs.enabled == 'true'
         run: |
@@ -156,14 +191,14 @@ jobs:
           scp -P "${VPS_PORT}" "/tmp/san-wa-${RELEASE_ID}.tar.gz" \
             "${VPS_USER}@${VPS_HOST}:/tmp/san-wa-${RELEASE_ID}.tar.gz"
 
-          ssh -p "${VPS_PORT}" "${VPS_USER}@${VPS_HOST}" \
-            "RELEASE_ID='${RELEASE_ID}' VPS_USER='${VPS_USER}' VPS_DOMAIN='${VPS_DOMAIN}' bash -s" <<'EOF'
+          ssh -p "${VPS_PORT}" -o BatchMode=yes -o ServerAliveInterval=30 "${VPS_USER}@${VPS_HOST}" \
+            "RELEASE_ID='${RELEASE_ID}' REMOTE_APP_DIR='${REMOTE_APP_DIR}' bash -s" <<'EOF'
           set -euo pipefail
-          BASE_DIR="/home/${VPS_USER}/htdocs/${VPS_DOMAIN}"
+          BASE_DIR="${REMOTE_APP_DIR}"
           REL_DIR="${BASE_DIR}/releases/${RELEASE_ID}"
 
           if [ ! -f "${BASE_DIR}/shared/.env" ]; then
-            echo "::error::${BASE_DIR}/shared/.env introuvable sur le VPS"
+            echo "::error::${BASE_DIR}/shared/.env introuvable sur le VPS. Relancez ./infra/scripts/provision-vps.sh."
             exit 1
           fi
 
@@ -172,12 +207,7 @@ jobs:
           rm -f "/tmp/san-wa-${RELEASE_ID}.tar.gz"
 
           ln -sfn "${BASE_DIR}/shared/.env" "${REL_DIR}/.env"
-          ln -sfn "${REL_DIR}" "${BASE_DIR}/current"
-
-          sudo -n /usr/local/sbin/san-wa-deploy up
-
-          cd "${BASE_DIR}/releases"
-          ls -1dt */ | tail -n +6 | xargs -r rm -rf
+          sudo -n /usr/local/sbin/san-wa-deploy up "${RELEASE_ID}" </dev/null
           EOF
 
       - name: Verify live HTTPS healthcheck
@@ -202,5 +232,12 @@ jobs:
       - name: Automatic Rollback on Deploy Failure
         if: failure() && steps.check_secrets.outputs.enabled == 'true'
         run: |
-          echo "::warning::Déploiement ou sonde santé en échec — déclenchement du rollback automatique..."
-          ssh -p "${VPS_PORT}" "${VPS_USER}@${VPS_HOST}" "sudo -n /usr/local/sbin/san-wa-deploy rollback"
+          if [ -z "${PREVIOUS_RELEASE}" ]; then
+            echo "::warning::Aucune release antérieure connue — rollback automatique impossible."
+            exit 0
+          fi
+          echo "::warning::Déploiement ou sonde santé en échec — rollback automatique vers ${PREVIOUS_RELEASE}..."
+          ssh -p "${VPS_PORT}" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
+            "sudo -n /usr/local/sbin/san-wa-deploy rollback '${PREVIOUS_RELEASE}'" || {
+              echo "::warning::Le rollback automatique a échoué. Exécutez ./infra/scripts/deploy-vps.sh rollback ${PREVIOUS_RELEASE}"
+            }

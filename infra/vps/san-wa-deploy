@@ -1,0 +1,614 @@
+#!/usr/bin/env bash
+# SAN WhatsApp Gateway — root deployment wrapper.
+#
+# Installed as /usr/local/sbin/san-wa-deploy (root:root 0750) by
+# infra/scripts/provision-vps.sh. Reads /etc/san-wa/gateway.conf (root:root 0640).
+#
+# This file is part of the public repository: never store real credentials here.
+set -euo pipefail
+IFS=$'\n\t'
+
+CONFIG_FILE="${SAN_WA_CONFIG:-/etc/san-wa/gateway.conf}"
+if [[ -r "${CONFIG_FILE}" ]]; then
+  # shellcheck disable=SC1090
+  source "${CONFIG_FILE}"
+fi
+
+APP_DIR="${SAN_WA_APP_DIR:-}"
+DEPLOY_USER="${SAN_WA_DEPLOY_USER:-}"
+DOMAIN="${SAN_WA_DOMAIN:-}"
+PROJECT_NAME="${SAN_WA_PROJECT_NAME:-san-whatsapp-gateway}"
+KEEP_RELEASES="${SAN_WA_KEEP_RELEASES:-5}"
+BACKUP_RETENTION_DAYS="${SAN_WA_BACKUP_RETENTION_DAYS:-7}"
+HEALTH_TIMEOUT_SECONDS="${SAN_WA_HEALTH_TIMEOUT_SECONDS:-180}"
+[[ "${HEALTH_TIMEOUT_SECONDS}" =~ ^[0-9]+$ ]] || HEALTH_TIMEOUT_SECONDS=180
+DEFAULT_PROXY_PORT="${SAN_WA_PROXY_PORT:-3000}"
+
+RELEASES_DIR="${APP_DIR:+${APP_DIR}/releases}"
+CURRENT_LINK="${APP_DIR:+${APP_DIR}/current}"
+SHARED_ENV="${APP_DIR:+${APP_DIR}/shared/.env}"
+BACKUP_DIR="${APP_DIR:+${APP_DIR}/backups/postgres}"
+
+log() { printf '[san-wa-deploy] %s\n' "$*"; }
+warn() { printf '[san-wa-deploy] ATTENTION: %s\n' "$*" >&2; }
+die() { printf '[san-wa-deploy] ERREUR: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+Usage: san-wa-deploy <commande> [arguments]
+
+Commandes d'exploitation (à exécuter via sudo) :
+  app-dir                 Affiche le répertoire d'application configuré (utilisé par la CI).
+  current-release         Affiche l'identifiant de la release active (vide si aucune).
+  up [release]            Construit les images, applique les migrations, démarre la stack,
+                          vérifie /health puis bascule le lien "current".
+  boot                    Démarre la release courante (utilisé par systemd au reboot).
+  stop                    Arrête la stack Docker sans supprimer les volumes.
+  restart [service]       Redémarre la stack ou un service ciblé sans rebuild (.env rechargé).
+  rollback [release]      Revient à la release précédente (ou à une release explicite).
+  status                  Affiche la release active, les conteneurs et le healthcheck.
+  logs [service] [n]      Affiche les n dernières lignes (défaut: api 100).
+  backup                  Sauvegarde PostgreSQL (pg_dump -Fc) + rétention.
+  seed                    Crée l'admin initial si absent (idempotent).
+  doctor                  Diagnostic complet de l'installation.
+  version                 Affiche la version du wrapper.
+
+Variables de configuration : /etc/san-wa/gateway.conf
+  SAN_WA_APP_DIR, SAN_WA_DEPLOY_USER, SAN_WA_DOMAIN, SAN_WA_PROJECT_NAME,
+  SAN_WA_KEEP_RELEASES, SAN_WA_BACKUP_RETENTION_DAYS, SAN_WA_HEALTH_TIMEOUT_SECONDS
+
+Exemples :
+  sudo san-wa-deploy status
+  sudo san-wa-deploy logs api 200
+  sudo san-wa-deploy rollback 20261209_155458_abc1234
+EOF
+}
+
+require_root() {
+  [[ "${EUID}" -eq 0 ]] || die "Cette commande doit être exécutée via sudo (root requis)."
+}
+
+require_config() {
+  if [[ -z "${APP_DIR}" ]]; then
+    die "SAN_WA_APP_DIR est vide (${CONFIG_FILE} absent ou incomplet). Provisionnez le VPS depuis votre poste : ./infra/scripts/provision-vps.sh --host <vps> --domain <domaine> --deploy-user <utilisateur>"
+  fi
+  if [[ -z "${DEPLOY_USER}" ]]; then
+    warn "SAN_WA_DEPLOY_USER n'est pas défini dans ${CONFIG_FILE}."
+  fi
+}
+
+require_layout() {
+  require_config
+  [[ -d "${RELEASES_DIR}" ]] || die "Répertoire des releases introuvable : ${RELEASES_DIR}. Relancez le provisionnement du VPS."
+  [[ -f "${SHARED_ENV}" ]] || die "Secrets absents : ${SHARED_ENV}. Relancez le provisionnement ou restaurez le fichier shared/.env."
+}
+
+docker_ok() {
+  command -v docker >/dev/null 2>&1 || die "Docker est absent. Relancez le provisionnement avec --install-docker."
+  docker compose version >/dev/null 2>&1 || die "Le plugin 'docker compose' est absent. Installez docker-compose-plugin."
+  docker info >/dev/null 2>&1 || die "Le démon Docker est injoignable. Vérifiez: systemctl status docker"
+}
+
+compose_for() {
+  local release_dir="$1"
+  shift
+  docker compose \
+    --project-name "${PROJECT_NAME}" \
+    --env-file "${release_dir}/.env" \
+    -f "${release_dir}/infra/docker-compose.yml" \
+    "$@"
+}
+
+release_id_of() {
+  basename "$1"
+}
+
+ensure_release_env() {
+  local release_dir="$1"
+  if [[ ! -e "${release_dir}/.env" ]]; then
+    [[ -f "${SHARED_ENV}" ]] || die "Secrets absents : ${SHARED_ENV}. Impossible de lier ${release_dir}/.env."
+    ln -sfn "${SHARED_ENV}" "${release_dir}/.env"
+  fi
+  [[ -r "${release_dir}/.env" ]] || die "Le fichier ${release_dir}/.env n'est pas lisible."
+}
+
+resolve_release() {
+  local requested="${1:-}"
+  local candidate
+
+  if [[ -n "${requested}" ]]; then
+    if [[ "${requested}" = /* ]]; then
+      candidate="${requested}"
+    else
+      candidate="${RELEASES_DIR}/${requested}"
+    fi
+  else
+    if [[ ! -L "${CURRENT_LINK}" ]]; then
+      die "Aucune release courante : ${CURRENT_LINK} est absent. Déployez d'abord une release (CI ou ./infra/scripts/deploy-vps.sh deploy), ou passez un identifiant : san-wa-deploy up <release>"
+    fi
+    candidate="$(readlink -f "${CURRENT_LINK}")"
+  fi
+
+  [[ -d "${candidate}" ]] || die "Release introuvable : ${candidate}"
+  candidate="$(readlink -f "${candidate}")"
+  case "${candidate}" in
+    "${RELEASES_DIR}"/*) ;;
+    *) die "Release hors de ${RELEASES_DIR} : ${candidate}" ;;
+  esac
+  [[ -f "${candidate}/infra/docker-compose.yml" ]] || die "Release incomplète (docker-compose.yml absent) : ${candidate}"
+  printf '%s\n' "${candidate}"
+}
+
+resolve_previous_release() {
+  [[ -L "${CURRENT_LINK}" ]] || die "Aucune release courante : rollback impossible (${CURRENT_LINK} absent)."
+  local current_id current_path
+  current_path="$(readlink -f "${CURRENT_LINK}")"
+  [[ -d "${current_path}" ]] || die "Lien current cassé : ${CURRENT_LINK} -> ${current_path}"
+  current_id="$(release_id_of "${current_path}")"
+
+  local previous=""
+  local id
+  while IFS= read -r id; do
+    if [[ "${id}" == "${current_id}" ]]; then
+      break
+    fi
+    previous="${id}"
+  done < <(find "${RELEASES_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
+
+  [[ -n "${previous}" ]] || die "Aucune release antérieure disponible pour rollback."
+  printf '%s\n' "${RELEASES_DIR}/${previous}"
+}
+
+detect_proxy_port() {
+  local release_dir="$1"
+  local port configured
+  port="$(compose_for "${release_dir}" port proxy 80 2>/dev/null | tail -n 1 | awk -F: '{print $NF}')"
+  if [[ ! "${port}" =~ ^[0-9]+$ ]]; then
+    configured="$(grep -E '^PROXY_BIND_PORT=' "${release_dir}/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '"' || true)"
+    port="${configured}"
+  fi
+  if [[ "${port}" =~ ^[0-9]+$ ]]; then
+    printf '%s\n' "${port}"
+  else
+    printf '%s\n' "${DEFAULT_PROXY_PORT}"
+  fi
+}
+
+wait_postgres_ready() {
+  local release_dir="$1"
+  local attempts=60
+  log "Attente de PostgreSQL..."
+  while (( attempts > 0 )); do
+    if compose_for "${release_dir}" exec -T postgres \
+      sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1; then
+      log "PostgreSQL prêt."
+      return 0
+    fi
+    attempts=$((attempts - 1))
+    sleep 2
+  done
+  die "PostgreSQL n'est pas prêt après 120s. Diagnostic : sudo san-wa-deploy logs postgres 200"
+}
+
+wait_health() {
+  local release_dir="$1"
+  command -v curl >/dev/null 2>&1 || die "curl est absent : impossible de vérifier /health."
+  local port url deadline
+  port="$(detect_proxy_port "${release_dir}")"
+  url="http://127.0.0.1:${port}/health"
+  deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
+  log "Attente du healthcheck ${url} (max ${HEALTH_TIMEOUT_SECONDS}s)..."
+
+  while (( SECONDS < deadline )); do
+    if curl -fsS --max-time 5 "${url}" >/dev/null 2>&1; then
+      log "Healthcheck OK : ${url}"
+      return 0
+    fi
+    sleep 3
+  done
+
+  die "Healthcheck en échec après ${HEALTH_TIMEOUT_SECONDS}s : ${url}. Diagnostic : sudo san-wa-deploy logs api 200 && sudo san-wa-deploy status"
+}
+
+ensure_images() {
+  local release_dir="$1"
+  local release_id="$2"
+  export IMAGE_TAG="${release_id}"
+  if ! docker image inspect "san-wa-api:${release_id}" >/dev/null 2>&1 \
+    || ! docker image inspect "san-wa-dashboard:${release_id}" >/dev/null 2>&1; then
+    log "Images ${release_id} absentes, construction..."
+    compose_for "${release_dir}" build api dashboard
+  fi
+}
+
+cleanup_releases() {
+  local current_id="$1"
+  local keep="${KEEP_RELEASES}"
+  [[ "${keep}" =~ ^[0-9]+$ ]] || keep=5
+  (( keep >= 1 )) || keep=5
+
+  local kept=0
+  local id
+  while IFS= read -r id; do
+    if [[ "${id}" == "${current_id}" ]]; then
+      continue
+    fi
+    kept=$((kept + 1))
+    if (( kept < keep )); then
+      continue
+    fi
+    log "Nettoyage de l'ancienne release ${id}"
+    rm -rf -- "${RELEASES_DIR:?}/${id}"
+    docker image rm "san-wa-api:${id}" "san-wa-dashboard:${id}" >/dev/null 2>&1 || true
+  done < <(find "${RELEASES_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -r)
+}
+
+cmd_up() {
+  require_layout
+  docker_ok
+  local release_dir release_id
+  release_dir="$(resolve_release "${1:-}")"
+  release_id="$(release_id_of "${release_dir}")"
+  ensure_release_env "${release_dir}"
+
+  log "Déploiement de la release ${release_id} (${release_dir})"
+  export IMAGE_TAG="${release_id}"
+  compose_for "${release_dir}" build api dashboard
+  compose_for "${release_dir}" up -d postgres redis
+  wait_postgres_ready "${release_dir}"
+  log "Application des migrations Drizzle..."
+  compose_for "${release_dir}" run --rm --no-deps -T api \
+    node apps/api/dist/infrastructure/db/migrate.js
+  compose_for "${release_dir}" up -d --remove-orphans
+  wait_health "${release_dir}"
+  ln -sfn "${release_dir}" "${CURRENT_LINK}"
+  log "Release ${release_id} active (${CURRENT_LINK} -> ${release_dir})."
+  cleanup_releases "${release_id}"
+}
+
+cmd_boot() {
+  if [[ -z "${APP_DIR}" ]]; then
+    die "SAN_WA_APP_DIR est vide (${CONFIG_FILE} absent ou incomplet). Provisionnez le VPS depuis votre poste : ./infra/scripts/provision-vps.sh --host <vps> --domain <domaine> --deploy-user <utilisateur>"
+  fi
+  if [[ ! -L "${CURRENT_LINK}" ]]; then
+    log "Aucune release active : démarrage ignoré (déployez une première release)."
+    return 0
+  fi
+  require_layout
+  docker_ok
+  local release_dir release_id
+  release_dir="$(resolve_release)"
+  release_id="$(release_id_of "${release_dir}")"
+  ensure_release_env "${release_dir}"
+  ensure_images "${release_dir}" "${release_id}"
+  compose_for "${release_dir}" up -d --remove-orphans
+  wait_health "${release_dir}"
+  log "Stack démarrée sur la release ${release_id}."
+}
+
+cmd_stop() {
+  require_config
+  if [[ ! -L "${CURRENT_LINK}" ]]; then
+    log "Aucune release active : rien à arrêter."
+    return 0
+  fi
+  docker_ok
+  local release_dir
+  release_dir="$(resolve_release)"
+  compose_for "${release_dir}" down --remove-orphans
+  log "Stack arrêtée (volumes PostgreSQL/Redis/WAHA conservés)."
+}
+
+cmd_restart() {
+  require_layout
+  docker_ok
+  local service="${1:-}"
+  if [[ -n "${service}" ]]; then
+    case "${service}" in
+      api|worker|dashboard|waha|postgres|redis|proxy) ;;
+      *) die "Service inconnu : ${service} (api|worker|dashboard|waha|postgres|redis|proxy)" ;;
+    esac
+  fi
+
+  local release_dir release_id
+  release_dir="$(resolve_release)"
+  release_id="$(release_id_of "${release_dir}")"
+  ensure_release_env "${release_dir}"
+  export IMAGE_TAG="${release_id}"
+  ensure_images "${release_dir}" "${release_id}"
+
+  if [[ -n "${service}" ]]; then
+    log "Redémarrage du service ${service} (release ${release_id})..."
+    compose_for "${release_dir}" up -d --force-recreate --no-build --no-deps "${service}"
+  else
+    log "Redémarrage complet de la stack (release ${release_id})..."
+    compose_for "${release_dir}" up -d --force-recreate --no-build --remove-orphans
+  fi
+  wait_health "${release_dir}"
+  log "Redémarrage terminé."
+}
+
+cmd_rollback() {
+  require_layout
+  docker_ok
+  local target_dir target_id
+  if [[ -n "${1:-}" ]]; then
+    target_dir="$(resolve_release "$1")"
+  else
+    target_dir="$(resolve_previous_release)"
+  fi
+  target_id="$(release_id_of "${target_dir}")"
+  ensure_release_env "${target_dir}"
+  export IMAGE_TAG="${target_id}"
+  ensure_images "${target_dir}" "${target_id}"
+
+  log "Rollback vers la release ${target_id} (${target_dir})"
+  compose_for "${target_dir}" up -d --remove-orphans --no-build
+  wait_health "${target_dir}"
+  ln -sfn "${target_dir}" "${CURRENT_LINK}"
+  log "Rollback terminé : ${CURRENT_LINK} -> ${target_dir}"
+  warn "Les migrations de base de données ne sont pas annulées automatiquement."
+}
+
+cmd_status() {
+  require_config
+  printf '[san-wa-deploy] APP_DIR       : %s\n' "${APP_DIR}"
+  printf '[san-wa-deploy] Domaine       : %s\n' "${DOMAIN:-<non défini>}"
+  printf '[san-wa-deploy] Projet Docker : %s\n' "${PROJECT_NAME}"
+
+  if [[ -L "${CURRENT_LINK}" ]]; then
+    printf '[san-wa-deploy] Release active: %s -> %s\n' "${CURRENT_LINK}" "$(readlink -f "${CURRENT_LINK}")"
+  else
+    printf '[san-wa-deploy] Release active: aucune (%s absent)\n' "${CURRENT_LINK}"
+  fi
+
+  if [[ -d "${RELEASES_DIR}" ]]; then
+    printf '[san-wa-deploy] Releases      :\n'
+    local id current_id=""
+    if [[ -L "${CURRENT_LINK}" ]]; then
+      current_id="$(release_id_of "$(readlink -f "${CURRENT_LINK}")")"
+    fi
+    while IFS= read -r id; do
+      if [[ "${id}" == "${current_id}" ]]; then
+        printf '  * %s (courante)\n' "${id}"
+      else
+        printf '    %s\n' "${id}"
+      fi
+    done < <(find "${RELEASES_DIR}" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -r)
+  fi
+
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    if [[ -L "${CURRENT_LINK}" && -r "${SHARED_ENV}" ]]; then
+      printf '\n[san-wa-deploy] Conteneurs :\n'
+      compose_for "$(readlink -f "${CURRENT_LINK}")" ps || true
+    fi
+  else
+    warn "Docker injoignable : état des conteneurs indisponible."
+  fi
+
+  if [[ -L "${CURRENT_LINK}" ]]; then
+    local release_dir port health_url
+    release_dir="$(readlink -f "${CURRENT_LINK}")"
+    port="$(detect_proxy_port "${release_dir}")"
+    health_url="http://127.0.0.1:${port}/health"
+    if curl -fsS --max-time 5 "${health_url}" >/dev/null 2>&1; then
+      printf '[san-wa-deploy] Healthcheck   : OK (%s)\n' "${health_url}"
+    else
+      printf '[san-wa-deploy] Healthcheck   : ÉCHEC (%s)\n' "${health_url}"
+    fi
+  fi
+}
+
+cmd_logs() {
+  require_layout
+  docker_ok
+  local service="${1:-api}"
+  local tail_n="${2:-100}"
+  case "${service}" in
+    api|worker|dashboard|waha|postgres|redis|proxy) ;;
+    *) die "Service inconnu : ${service} (api|worker|dashboard|waha|postgres|redis|proxy)" ;;
+  esac
+  [[ "${tail_n}" =~ ^[0-9]+$ ]] || die "Nombre de lignes invalide : ${tail_n}"
+  local release_dir
+  release_dir="$(resolve_release)"
+  compose_for "${release_dir}" logs --tail "${tail_n}" "${service}"
+}
+
+cmd_backup() {
+  require_layout
+  docker_ok
+  local release_dir timestamp backup_file tmp_file
+  release_dir="$(resolve_release)"
+  timestamp="$(date -u +%Y%m%d_%H%M%S)"
+  mkdir -p "${BACKUP_DIR}"
+  chmod 700 "${BACKUP_DIR}"
+  backup_file="${BACKUP_DIR}/san_wa_${timestamp}.dump"
+  tmp_file="${backup_file}.tmp"
+  umask 077
+
+  log "Sauvegarde PostgreSQL vers ${backup_file}"
+  if ! compose_for "${release_dir}" exec -T postgres \
+    sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "${tmp_file}"; then
+    rm -f "${tmp_file}"
+    die "pg_dump a échoué. Vérifiez que postgres est démarré : sudo san-wa-deploy status"
+  fi
+  [[ -s "${tmp_file}" ]] || { rm -f "${tmp_file}"; die "Sauvegarde vide : ${tmp_file}"; }
+  mv "${tmp_file}" "${backup_file}"
+  chmod 600 "${backup_file}"
+  ( cd "${BACKUP_DIR}" && sha256sum "$(basename "${backup_file}")" > "$(basename "${backup_file}").sha256" )
+  chmod 600 "${backup_file}.sha256"
+  log "Sauvegarde terminée : $(du -h "${backup_file}" | awk '{print $1}')"
+
+  local retention="${BACKUP_RETENTION_DAYS}"
+  [[ "${retention}" =~ ^[0-9]+$ ]] || retention=7
+  local old
+  while IFS= read -r old; do
+    rm -f -- "${old}" "${old}.sha256"
+  done < <(find "${BACKUP_DIR}" -maxdepth 1 -type f -name 'san_wa_*.dump' -mtime +"${retention}")
+}
+
+cmd_seed() {
+  require_layout
+  docker_ok
+  local release_dir
+  release_dir="$(resolve_release "${1:-}")"
+  ensure_release_env "${release_dir}"
+  compose_for "${release_dir}" up -d postgres >/dev/null
+  wait_postgres_ready "${release_dir}"
+  log "Création de l'admin initial (idempotent)..."
+  compose_for "${release_dir}" run --rm --no-deps -T api \
+    node apps/api/dist/infrastructure/db/seed.js
+}
+
+cmd_doctor() {
+  local errors=0
+  local warnings=0
+  check_ok() { printf '  [OK]      %s\n' "$*"; }
+  check_warn() { printf '  [ATTENTION] %s\n' "$*"; warnings=$((warnings + 1)); }
+  check_fail() { printf '  [ERREUR]  %s\n' "$*"; errors=$((errors + 1)); }
+
+  printf '[san-wa-deploy] Diagnostic de l installation\n'
+  if [[ -x /usr/local/sbin/san-wa-deploy ]]; then
+    local bin_mode
+    bin_mode="$(stat -c '%a' /usr/local/sbin/san-wa-deploy 2>/dev/null || true)"
+    [[ "${bin_mode}" == "750" ]] && check_ok "Wrapper /usr/local/sbin/san-wa-deploy : 750" || check_warn "Permissions /usr/local/sbin/san-wa-deploy : ${bin_mode:-inconnues} (attendu: 750)"
+  else
+    check_warn "Wrapper non installé dans /usr/local/sbin/san-wa-deploy"
+  fi
+  if [[ -f "${CONFIG_FILE}" ]]; then
+    local cfg_mode
+    cfg_mode="$(stat -c '%a' "${CONFIG_FILE}" 2>/dev/null || true)"
+    check_ok "Configuration : ${CONFIG_FILE}"
+    [[ "${cfg_mode}" == "640" ]] && check_ok "Permissions ${CONFIG_FILE} : 640" || check_warn "Permissions ${CONFIG_FILE} : ${cfg_mode:-inconnues} (attendu: 640)"
+  else
+    check_fail "Configuration absente : ${CONFIG_FILE}. Lancez ./infra/scripts/provision-vps.sh"
+  fi
+  if [[ -f /etc/sudoers.d/san-wa ]]; then
+    local sud_mode
+    sud_mode="$(stat -c '%a' /etc/sudoers.d/san-wa 2>/dev/null || true)"
+    [[ "${sud_mode}" == "440" ]] && check_ok "Sudoers /etc/sudoers.d/san-wa : 440" || check_warn "Permissions /etc/sudoers.d/san-wa : ${sud_mode:-inconnues} (attendu: 440)"
+  else
+    check_warn "Règle sudoers /etc/sudoers.d/san-wa absente."
+  fi
+  [[ -f /etc/cron.d/san-wa-backup ]] && check_ok "Cron backup : /etc/cron.d/san-wa-backup" || check_warn "Cron backup /etc/cron.d/san-wa-backup absent."
+  if [[ -n "${APP_DIR}" ]]; then
+    check_ok "APP_DIR : ${APP_DIR}"
+    if [[ -d "${APP_DIR}" ]]; then
+      local disk_pct
+      disk_pct="$(df -P "${APP_DIR}" 2>/dev/null | awk 'NR==2 {gsub(/%/,"",$5); print $5}' || true)"
+      if [[ "${disk_pct}" =~ ^[0-9]+$ ]]; then
+        if (( disk_pct >= 85 )); then
+          check_warn "Espace disque élevé sur ${APP_DIR} : ${disk_pct}% (>= 85%)"
+        else
+          check_ok "Espace disque (${APP_DIR}) : ${disk_pct}% utilisé"
+        fi
+      fi
+    fi
+  else
+    check_fail "SAN_WA_APP_DIR est vide."
+  fi
+  [[ -d "${RELEASES_DIR}" ]] && check_ok "Releases : ${RELEASES_DIR}" || check_fail "Répertoire releases absent : ${RELEASES_DIR}"
+  [[ -f "${SHARED_ENV}" ]] && check_ok "Secrets : ${SHARED_ENV}" || check_fail "Secrets absents : ${SHARED_ENV}"
+  if [[ -f "${SHARED_ENV}" ]]; then
+    local mode
+    mode="$(stat -c '%a' "${SHARED_ENV}" 2>/dev/null || true)"
+    [[ "${mode}" == "600" ]] && check_ok "Permissions shared/.env : 600" || check_warn "Permissions shared/.env : ${mode:-inconnues} (attendu: 600)"
+  fi
+  if [[ -L "${CURRENT_LINK}" && -d "$(readlink -f "${CURRENT_LINK}")" ]]; then
+    check_ok "Release courante : $(readlink -f "${CURRENT_LINK}")"
+  else
+    check_warn "Aucune release courante valide (déploiement initial non effectué ?)."
+  fi
+  if command -v docker >/dev/null 2>&1; then
+    check_ok "Docker : $(docker --version 2>/dev/null | head -n 1)"
+    if docker compose version >/dev/null 2>&1; then
+      check_ok "Compose : $(docker compose version 2>/dev/null | head -n 1)"
+    else
+      check_fail "Plugin 'docker compose' absent."
+    fi
+    if docker info >/dev/null 2>&1; then
+      check_ok "Démon Docker joignable."
+    else
+      check_fail "Démon Docker injoignable."
+    fi
+  else
+    check_fail "Docker absent."
+  fi
+  command -v curl >/dev/null 2>&1 && check_ok "curl disponible." || check_fail "curl absent."
+  if command -v systemctl >/dev/null 2>&1; then
+    if systemctl is-enabled san-wa.service >/dev/null 2>&1; then
+      check_ok "Service systemd san-wa.service activé."
+    else
+      check_warn "Service systemd san-wa.service non activé."
+    fi
+  fi
+  if [[ -L "${CURRENT_LINK}" ]]; then
+    local release_dir port health_url
+    release_dir="$(readlink -f "${CURRENT_LINK}")"
+    if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+      if compose_for "${release_dir}" exec -T postgres sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1; then
+        check_ok "PostgreSQL (pg_isready)"
+      else
+        check_fail "PostgreSQL injoignable (pg_isready)"
+      fi
+      if compose_for "${release_dir}" exec -T redis redis-cli ping 2>/dev/null | grep -q PONG; then
+        check_ok "Redis (PING/PONG)"
+      else
+        check_fail "Redis injoignable (redis-cli ping)"
+      fi
+    fi
+    port="$(detect_proxy_port "${release_dir}")"
+    health_url="http://127.0.0.1:${port}/health"
+    if curl -fsS --max-time 5 "${health_url}" >/dev/null 2>&1; then
+      check_ok "Healthcheck : ${health_url}"
+    else
+      check_fail "Healthcheck en échec : ${health_url}"
+    fi
+  fi
+
+  printf '\n[san-wa-deploy] Diagnostic terminé : %s erreur(s), %s avertissement(s).\n' "${errors}" "${warnings}"
+  (( errors == 0 ))
+}
+
+cmd="${1:-help}"
+[[ $# -gt 0 ]] && shift || true
+
+case "${cmd}" in
+  help|-h|--help)
+    usage
+    exit 0
+    ;;
+  version|--version)
+    printf 'san-wa-deploy 1.2.0\n'
+    exit 0
+    ;;
+esac
+
+require_root
+
+case "${cmd}" in
+  app-dir)
+    require_config
+    printf '%s\n' "${APP_DIR}"
+    ;;
+  current-release)
+    require_config
+    if [[ -L "${CURRENT_LINK}" ]]; then
+      release_id_of "$(readlink -f "${CURRENT_LINK}")"
+    fi
+    ;;
+  doctor) cmd_doctor ;;
+  up) cmd_up "$@" ;;
+  boot) cmd_boot ;;
+  stop) cmd_stop ;;
+  restart) cmd_restart "$@" ;;
+  rollback) cmd_rollback "$@" ;;
+  status) cmd_status ;;
+  logs) cmd_logs "$@" ;;
+  backup) cmd_backup ;;
+  seed) cmd_seed "$@" ;;
+  *)
+    usage >&2
+    exit 1
+    ;;
+esac

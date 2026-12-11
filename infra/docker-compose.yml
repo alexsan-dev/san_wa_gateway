@@ -71,6 +71,7 @@ services:
       retries: 5
 
   api:
+    image: san-wa-api:${IMAGE_TAG:-latest}
     build:
       context: ..
       dockerfile: infra/docker/Dockerfile.api
@@ -94,8 +95,21 @@ services:
       - internal
       - edge
     mem_limit: 384m
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3333/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
 
   worker:
+    image: san-wa-api:${IMAGE_TAG:-latest}
     build:
       context: ..
       dockerfile: infra/docker/Dockerfile.api
@@ -120,6 +134,7 @@ services:
     mem_limit: 384m
 
   dashboard:
+    image: san-wa-dashboard:${IMAGE_TAG:-latest}
     build:
       context: ..
       dockerfile: infra/docker/Dockerfile.dashboard
@@ -143,8 +158,10 @@ services:
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
-      - api
-      - dashboard
+      api:
+        condition: service_healthy
+      dashboard:
+        condition: service_started
     networks:
       - edge
     mem_limit: 128m

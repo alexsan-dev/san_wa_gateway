@@ -1,0 +1,5 @@
+# Sauvegarde PostgreSQL quotidienne — SAN WhatsApp Gateway.
+# Installé par infra/scripts/provision-vps.sh sous /etc/cron.d/san-wa-backup.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+15 3 * * * root /usr/local/sbin/san-wa-deploy backup >> /var/log/san-wa-backup.log 2>&1

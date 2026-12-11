@@ -99,6 +99,12 @@ echo "[setup-gh-secrets] Verifying SSH connectivity with ${SSH_KEY_PATH} -> ${VP
 ssh -i "${SSH_KEY_PATH}" -p "${VPS_PORT}" -o BatchMode=yes -o IdentitiesOnly=yes \
   "${VPS_USER}@${VPS_HOST}" "echo SSH_OK" >/dev/null
 
+if ! ssh -i "${SSH_KEY_PATH}" -p "${VPS_PORT}" -o BatchMode=yes -o IdentitiesOnly=yes \
+  "${VPS_USER}@${VPS_HOST}" "sudo -n /usr/local/sbin/san-wa-deploy app-dir" >/dev/null 2>&1; then
+  echo "[setup-gh-secrets] WARNING: /usr/local/sbin/san-wa-deploy is not installed or not configured for ${VPS_USER}." >&2
+  echo "[setup-gh-secrets] Run first: ./infra/scripts/provision-vps.sh --host ${VPS_HOST} --domain ${VPS_DOMAIN} --deploy-user ${VPS_USER} --deploy-key ${SSH_KEY_PATH}" >&2
+fi
+
 echo "[setup-gh-secrets] Setting GitHub Actions secrets in ${REPO}..."
 gh secret set VPS_HOST --repo "${REPO}" --body "${VPS_HOST}"
 gh secret set VPS_USER --repo "${REPO}" --body "${VPS_USER}"

@@ -9,13 +9,14 @@
 > **AUDIENCE & DISTRIBUTION:** **`SAN WhatsApp Gateway` is a PUBLIC OPEN-SOURCE project (MIT License) designed for a wide public audience** of developers, agencies, SMBs, and self-hosters worldwide.  
 > Every commit, Pull Request, doc, test, script, and configuration change you make MUST assume immediate public visibility on GitHub (`https://github.com/alexsan-dev/san_whatsapp_api`) and portability across community forks.
 
-Every AI coding agent or human contributor working in this repository MUST strictly enforce these five invariants:
+Every AI coding agent or human contributor working in this repository MUST strictly enforce these six invariants:
 
 1. **Zero Private Infrastructure Leaks:** Never commit real VPS hostnames, IP addresses, personal domains, SSH usernames, private mail servers, credentials, API tokens, or production `.env` values. Always use RFC 2606 placeholders (`example.com`, `wa.example.com`, `your-vps.example.com`, `<YOUR_VPS_IP>`, `<deploy-user>`). Maintainer-specific deploy targets belong exclusively in gitignored `.env.deploy`, CLI arguments, or GitHub Actions Secrets.
 2. **Zero Machine-Local Paths:** Never commit `/home/<user>/...`, `/Users/...`, `C:\...`, or `file:///...` links in source code, tests, configs, or Markdown documentation. Always use repository-relative paths (`./...` or `../...`) and environment variables.
 3. **Zero Dependency on Gitignored Local Tooling:** Application builds, scripts, linters, tests, fitness checks, and CI workflows MUST NEVER depend on `.agents/`, `design/`, `roadmaps/`, `.env`, or `.env.deploy`. Every command documented in `package.json` and `.github/workflows/` MUST pass cleanly on a fresh public clone or fork.
 4. **Fork-Safe & Portable Engineering:** CI workflows MUST stay green on community forks without repository deployment secrets; shell scripts, Playwright config, Dockerfiles, and Compose manifests MUST work cleanly across standard Linux, macOS, and CI runners.
 5. **Public-Audience Quality & Legal Hygiene:** Write clear, generic, self-contained documentation, UI copy, error messages, and code examples using synthetic fixtures only (never real phone numbers, customer emails, or live secrets). Only introduce permissive MIT-compatible runtime dependencies (`MIT`, `Apache-2.0`, `BSD`, `ISC`), and preserve the WhatsApp/Meta ToS disclaimer and `WA_DRIVER` reversibility contract.
+6. **Self-Sufficient Repository & Zero Ad-Hoc Server Drift:** Never create or hand-edit root wrappers (`/usr/local/sbin/*`), `systemd` units, cron jobs, `sudoers` files, or Nginx vhosts directly on a VPS without versioning them under `./infra/vps/`, making them idempotently installable via `./infra/scripts/provision-vps.sh` and `./infra/vps/bootstrap-vps.sh`, and documenting them in `./docs/DEPLOYMENT.md`, `./docs/INFRA.md`, and `./docs/RUNBOOKS.md`. Any new environment variable added to application code or Compose MUST be synchronized across `.env.example`, `.env.production.example`, and `./docs/DEPLOYMENT.md` (§6), and local development prerequisites (PostgreSQL dev + test DBs, Redis, WAHA) MUST remain reproducible in one command via `./infra/docker-compose.dev.yml` on any fresh public clone.
 
 ---
 
@@ -25,12 +26,15 @@ Every AI coding agent or human contributor working in this repository MUST stric
   - `./packages/contracts/` — Frozen OpenAPI 3.1 contract (`openapi.yaml`), canonical JSON envelope, and shared Zod schemas (`@san/contracts`). **Contract-First:** edit schemas here first, then run `pnpm run contracts:generate` and `pnpm --filter @san/contracts build`.
   - `./apps/api/` — Fastify v5 Control Plane HTTP/SSE + Drizzle ORM + BullMQ workers (`outbound.worker.ts` with `concurrency: 1` per session, `webhook-outbox.worker.ts` + DLQ) + `WhatsAppProviderPort` (`WA_DRIVER=waha_gows | baileys | meta_cloud`).
   - `./apps/dashboard/` — Next.js 15 App Router UI + Tailwind CSS v4 (`apps/dashboard/src/styles/tokens/tokens.css` `--san-*`) + isolated ephemeral `/pair#t=...` screen.
-  - `./infra/` — `docker-compose.yml` (7 containers), Dockerfiles, Nginx reverse proxy, and portable scripts (`audit-magic-values.sh`, `run-fitness.mjs`, `deploy-vps.sh`, `setup-gh-secrets.sh`).
+  - `./infra/` — `docker-compose.yml` (7 production containers), `docker-compose.dev.yml` + `postgres/init-dev-dbs.sql` (local PostgreSQL 16 dev+test, Redis 7, WAHA GOWS), Dockerfiles, Nginx config, `vps/` host provisioning toolkit (`san-wa-deploy`, `bootstrap-vps.sh`, `san-wa.service`, `san-wa-backup.cron`, `nginx-site.conf.template`), and `scripts/` (`provision-vps.sh`, `deploy-vps.sh`, `setup-gh-secrets.sh`, `local-pg.sh`, `audit-magic-values.sh`, `run-fitness.mjs`).
+  - `./docs/` & Env Templates — `.env.example` (local dev), `.env.production.example` (production placeholder template rendered by provisioners), `./docs/DEPLOYMENT.md`, `./docs/INFRA.md`, and `./docs/RUNBOOKS.md`.
   - `./bruno/` & `./e2e/` — Bruno API suite and Playwright end-to-end tests.
 - **Engineering Budgets:** TypeScript `"strict": true` (zero `any`); file budgets `<= 300` lines (`apps/api/src`, `packages/contracts/src`) and `<= 220` lines (`apps/dashboard/src`); zero dependency cycles; zero real-service mocking of domain logic ("no testing theater").
 - **Mandatory Verification Gate (before claiming completion):**
   ```bash
   pnpm -r build && pnpm -r lint && pnpm -r typecheck && pnpm run fitness && pnpm -r test
+  # Plus shell syntax check when modifying ./infra/ scripts or wrappers:
+  bash -n infra/vps/san-wa-deploy infra/vps/bootstrap-vps.sh infra/scripts/*.sh
   ```
 - **Governance & Community Files:** [LICENSE](./LICENSE), [CONTRIBUTING.md](./CONTRIBUTING.md), [SECURITY.md](./SECURITY.md), [README.md](./README.md).
 

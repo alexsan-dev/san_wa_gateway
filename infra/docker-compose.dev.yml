@@ -1,0 +1,68 @@
+# Stack de DÉVELOPPEMENT LOCAL uniquement (PostgreSQL 16 + Redis 7 + WAHA GOWS).
+# Les ports sont bindés exclusivement sur 127.0.0.1 pour correspondre à .env.example :
+#   docker compose -f infra/docker-compose.dev.yml up -d
+# En production sur VPS, utilisez infra/docker-compose.yml via infra/vps/san-wa-deploy.
+
+volumes:
+  dev_pg_data:
+  dev_redis_data:
+  dev_waha_sessions:
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${DEV_PG_PORT:-5433}:5432'
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-san_wa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-san_wa_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-san_whatsapp_api}
+    volumes:
+      - dev_pg_data:/var/lib/postgresql/data
+      - ./postgres/init-dev-dbs.sql:/docker-entrypoint-initdb.d/01-init-test-db.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-san_wa} -d ${POSTGRES_DB:-san_whatsapp_api}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${DEV_REDIS_PORT:-6379}:6379'
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - dev_redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  waha:
+    image: ${WAHA_IMAGE:-devlikeapro/waha:gows}
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:${DEV_WAHA_PORT:-3001}:3000'
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WHATSAPP_API_HOSTNAME: 0.0.0.0
+      WAHA_API_KEY: ${WAHA_API_KEY:-dev_waha_key}
+      WHATSAPP_API_KEY_EXCLUDE_PATH: ping,health
+      WAHA_DASHBOARD_ENABLED: 'false'
+      WHATSAPP_SWAGGER_ENABLED: 'false'
+      WAHA_PRINT_QR: 'false'
+      WHATSAPP_HOOK_URL: http://host.docker.internal:3333/internal/webhooks/waha
+      WHATSAPP_HOOK_EVENTS: message,message.reaction,session.status,poll.vote
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_SECRET:-dev_waha_webhook_secret_32chars_min}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    volumes:
+      - dev_waha_sessions:/app/.sessions
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fsS http://127.0.0.1:3000/ping >/dev/null || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 6

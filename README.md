@@ -42,6 +42,7 @@
    - [Étape 4 — Vérifier les webhooks sortants signés (`X-WA-Signature-256`)](#étape-4--vérifier-les-webhooks-sortants-signés-x-wa-signature-256)
    - [Étape 5 — Triggers & Flows Interactifs (`pack`, Menus, Polls)](#étape-5--triggers--flows-interactifs-pack-menus-polls)
 3. [Guide de Déploiement VPS & GitHub Actions](#guide-de-déploiement-vps--github-actions)
+   - [Provisionnement initial du VPS](#provisionnement-initial-du-vps)
    - [Topologie VPS Production (Référence Self-Hosted)](#topologie-vps-production-référence-self-hosted)
    - [Configuration DNS & Certificat TLS](#configuration-dns--certificat-tls)
    - [Déploiement Automatique avec GitHub Actions (`gh`)](#déploiement-automatique-avec-github-actions-gh)
@@ -98,9 +99,12 @@ flowchart LR
 | [packages/contracts/](./packages/contracts/openapi.yaml) | Contrats OpenAPI 3.1 gelés, enveloppe JSON canonique et schémas Zod partagés (`@san/contracts`) |
 | [apps/api/](./apps/api/package.json) | Control Plane HTTP Fastify (`main.ts`), Workers BullMQ Anti-Ban & Outbox (`worker.ts`), Drizzle ORM |
 | [apps/dashboard/](./apps/dashboard/package.json) | Interface d'administration Next.js 15 (Dark/Light, SSE temps réel) + canal isolé `/pair` |
-| [infra/docker-compose.yml](./infra/docker-compose.yml) | Orchestration 7 conteneurs (`postgres`, `redis`, `waha`, `api`, `worker`, `dashboard`, `proxy`) |
-| [infra/scripts/](./infra/scripts/deploy-vps.sh) | Scripts d'exploitation (`deploy-vps.sh`, `setup-gh-secrets.sh`, `run-fitness.mjs`, `audit-magic-values.sh`, `bench-outbound-p99.mjs`) |
+| [infra/docker-compose.yml](./infra/docker-compose.yml) | Orchestration production 7 conteneurs (`postgres`, `redis`, `waha`, `api`, `worker`, `dashboard`, `proxy`) |
+| [infra/docker-compose.dev.yml](./infra/docker-compose.dev.yml) | Services de développement local sur loopback `127.0.0.1` (PostgreSQL 16 + base test, Redis 7, WAHA GOWS) |
+| [infra/scripts/](./infra/scripts/deploy-vps.sh) | Scripts d'exploitation (`provision-vps.sh`, `deploy-vps.sh`, `setup-gh-secrets.sh`, `run-fitness.mjs`, `audit-magic-values.sh`, `bench-outbound-p99.mjs`) |
+| [infra/vps/](./infra/vps/san-wa-deploy) | Wrapper root `san-wa-deploy`, bootstrap idempotent, unité systemd, cron de backup et vhost Nginx |
 | [.github/workflows/deploy.yml](./.github/workflows/deploy.yml) | Pipeline CI/CD complet (Quality Gate PG/Redis + Déploiement atomique SSH conditionnel + Auto-Rollback) |
+| [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) | Guide pas-à-pas de zéro à production (PostgreSQL/Redis conteneurisés, secrets, TLS, GitHub Actions, dépannage) |
 | [docs/INFRA.md](./docs/INFRA.md) & [docs/RUNBOOKS.md](./docs/RUNBOOKS.md) | Cartographie réseau de référence et fiches de crise (`< 30 s`) |
 
 ### Garanties Techniques
@@ -250,6 +254,36 @@ Dans **Flows (`/flows`)**, vous pouvez activer des scénarios JSONB versionnés 
 
 ## Guide de Déploiement VPS & GitHub Actions
 
+> **Guide complet pas-à-pas : [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md).**  
+> PostgreSQL et Redis sont des **conteneurs Docker** : n'installez aucun serveur PostgreSQL/Redis sur l'hôte. Le provisionneur crée les volumes, les secrets et le wrapper root ; les migrations sont appliquées automatiquement à chaque déploiement.
+
+### Provisionnement initial du VPS
+
+Sur un VPS Ubuntu/Debian vierge, depuis votre poste :
+
+```bash
+# 1. Clé SSH dédiée au compte de déploiement (jamais root)
+ssh-keygen -t ed25519 -C "san-wa-deploy" -f ~/.ssh/san_wa_deploy
+
+# 2. Provisionnement idempotent (Docker, wrapper root, systemd, Nginx, TLS)
+./infra/scripts/provision-vps.sh \
+  --host your-vps.example.com \
+  --domain wa.example.com \
+  --deploy-user san-wa \
+  --deploy-key ~/.ssh/san_wa_deploy \
+  --admin-email admin@example.com \
+  --install-docker \
+  --tls-email admin@example.com
+```
+
+Le provisionneur installe `/usr/local/sbin/san-wa-deploy`, `/etc/san-wa/gateway.conf`, `san-wa.service`, le cron de backup, le sudoers restreint et génère `shared/.env` avec des secrets aléatoires. Il est idempotent : `shared/.env`, les releases et les volumes Docker sont conservés. S'il détecte un `shared/.env` existant (home ou `htdocs/<domaine>`), il réutilise son répertoire parent au lieu d'en créer un nouveau.
+
+- **VPS déjà utilisé / ancien wrapper cassé :** relancez simplement le provisionneur ; il remplace le wrapper sans configuration et conserve vos secrets détectés.
+- **CloudPanel / cPanel :** ajoutez `--skip-nginx --app-dir /home/<deploy-user>/htdocs/<domaine>` et configurez le reverse proxy du panneau vers `http://127.0.0.1:3000`.
+- **Secrets incomplets ou base vide :** `--reset-env` remplace `shared/.env` après une sauvegarde `.bak`. Ne l'utilisez pas si PostgreSQL contient déjà des données avec l'ancien mot de passe.
+- **Dry run :** `--dry-run` valide le plan et masque les secrets.
+- Le guide détaille ensuite le seed admin, les secrets GitHub, le premier déploiement et le dépannage.
+
 ### Topologie VPS Production (Référence Self-Hosted)
 
 | Élément | Configuration Recommandée | Rôle |
@@ -257,10 +291,11 @@ Dans **Flows (`/flows`)**, vous pouvez activer des scénarios JSONB versionnés 
 | **Serveur / OS** | `your-vps.example.com` (`Ubuntu LTS`, `Docker 24+`) | Hébergement souverain (`4 Go+` RAM recommandés) |
 | **Domaine HTTPS** | `https://wa.example.com` | Reverse-proxy HTTPS Nginx / Caddy / Traefik (`127.0.0.1:3000`) |
 | **Compte Système** | `root@your-vps.example.com` | Services système (`systemd`, Nginx, wrapper `/usr/local/sbin/san-wa-deploy`) |
-| **Compte Déploiement** | `<deploy-user>@your-vps.example.com` | Code source, releases atomiques (`/home/<deploy-user>/releases/`) et CI/CD |
-| **Variables & Secrets VPS** | `/home/<deploy-user>/shared/.env` (`chmod 600`) | Persistant entre toutes les releases (jamais versionné dans Git) |
+| **Compte Déploiement** | `<deploy-user>@your-vps.example.com` | Code source, releases atomiques (`<APP_DIR>/releases/`) et CI/CD |
+| **Répertoire applicatif** | `<APP_DIR>` (défaut `/home/<deploy-user>`, CloudPanel via `--app-dir`) | Source de vérité lue par la CI via `san-wa-deploy app-dir` |
+| **Variables & Secrets VPS** | `<APP_DIR>/shared/.env` (`chmod 600`) | Persistant entre toutes les releases (jamais versionné dans Git) |
 | **Démarrage Auto** | `systemctl status san-wa.service` | Relance la stack Docker au redémarrage du VPS |
-| **Backups PG Auto** | `/etc/cron.d/san-wa-backup` (`03h15` UTC) | Dumps compressés `.dump` dans `/home/<deploy-user>/backups/postgres/` (7 jours) |
+| **Backups PG Auto** | `/etc/cron.d/san-wa-backup` (`03h15` UTC) | Dumps `.dump` + `.sha256` dans `<APP_DIR>/backups/postgres/` (7 jours) |
 
 Consultez [docs/INFRA.md](./docs/INFRA.md) pour la cartographie réseau et les directives reverse-proxy complètes.
 
@@ -273,9 +308,9 @@ Consultez [docs/INFRA.md](./docs/INFRA.md) pour la cartographie réseau et les d
 
 ### Déploiement Automatique avec GitHub Actions (`gh`)
 
-Le workflow [.github/workflows/deploy.yml](./.github/workflows/deploy.yml) s'exécute automatiquement à chaque `git push` ou Pull Request sur `main` :
+Le workflow [.github/workflows/deploy.yml](./.github/workflows/deploy.yml) s'exécute automatiquement à chaque `git push` ou Pull Request sur `main`. Le job de déploiement ne s'exécute qu'après le quality gate et après provisionnement du VPS :
 1. **`quality_gate` :** lance PostgreSQL 16 + Redis 7 éphémères, construit le monorepo, valide `lint`, `typecheck`, `fitness` (`depcruise`, `madge`, budgets, design tokens, OpenAPI), applique les migrations et exécute tous les tests (`packages/contracts`, `apps/api`, `apps/dashboard`). **Ce job passe à 100 % sans secrets sur tout fork open-source.**
-2. **`deploy_vps` :** s'exécute sur `main` uniquement si les 4 secrets VPS obligatoires sont configurés dans votre dépôt ; transfère une archive propre vers `/home/<deploy-user>/releases/<timestamp>_<sha>`, lie `shared/.env`, bascule atomiquement `/home/<deploy-user>/current`, exécute `sudo /usr/local/sbin/san-wa-deploy up`, valide `https://<VPS_DOMAIN>/health` (`200`) et déclenche un **rollback automatique** en cas d'échec.
+2. **`deploy_vps` :** s'exécute sur `main` uniquement si les 4 secrets VPS obligatoires sont configurés dans votre dépôt ; lit `<APP_DIR>` via `sudo san-wa-deploy app-dir`, transfère une archive propre vers `<APP_DIR>/releases/<timestamp>_<sha>`, lie `shared/.env`, puis le wrapper construit des images taguées, applique les migrations Drizzle, démarre la stack, attend `/health`, bascule `<APP_DIR>/current` et conserve 5 releases. La CI valide ensuite `https://<VPS_DOMAIN>/health` (`200`) et déclenche un **rollback automatique** vers la release précédente en cas d'échec.
 
 #### Secrets GitHub à configurer (optionnels — uniquement pour l'auto-déploiement)
 
@@ -286,6 +321,8 @@ Le workflow [.github/workflows/deploy.yml](./.github/workflows/deploy.yml) s'ex�
 | `VPS_PORT` | `22` (optionnel, `22` par défaut) |
 | `VPS_DOMAIN` | `wa.example.com` |
 | `VPS_SSH_KEY` | Contenu de votre clé SSH privée autorisée sur `<deploy-user>@your-vps.example.com` |
+
+> Aucun secret `VPS_APP_DIR` n'est nécessaire : la CI interroge le wrapper (`san-wa-deploy app-dir`) et fonctionne donc aussi avec un chemin CloudPanel personnalisé. En l'absence de secrets, le job de déploiement est simplement sauté ; le quality gate reste vert sur les forks.
 
 Configurez tous les secrets en une commande avec `gh` :
 
@@ -307,12 +344,17 @@ gh auth status
 
 ### Déploiement Manuel en 1 Commande
 
-Passez les variables d'environnement directement ou créez un fichier local `.env.deploy` (ignoré par Git) :
+Passez les variables d'environnement directement ou créez un fichier local `.env.deploy` (ignoré par Git, accepte aussi `SSH_KEY_PATH`) :
 
 ```bash
 VPS_HOST=your-vps.example.com VPS_USER=deploy VPS_DOMAIN=wa.example.com \
   ./infra/scripts/deploy-vps.sh deploy
+
+# Créer l'admin initial (idempotent, séparé du déploiement)
+./infra/scripts/deploy-vps.sh seed
 ```
+
+Le script lit `<APP_DIR>` depuis le wrapper du VPS : aucun chemin local à maintenir. Si le wrapper est absent, il s'arrête avec un message explicite renvoyant vers `provision-vps.sh`.
 
 ---
 
@@ -323,25 +365,38 @@ VPS_HOST=your-vps.example.com VPS_USER=deploy VPS_DOMAIN=wa.example.com \
 Toutes les opérations courantes sont accessibles via `<deploy-user>@your-vps.example.com` grâce au wrapper sécurisé `/usr/local/sbin/san-wa-deploy` ou localement via [infra/scripts/deploy-vps.sh](./infra/scripts/deploy-vps.sh) (avec `VPS_HOST` et `VPS_USER` définis dans l'environnement ou `.env.deploy`) :
 
 ```bash
-# État des 7 conteneurs, release active et consommation RAM/CPU
+# État des 7 conteneurs, release active et healthcheck
 ./infra/scripts/deploy-vps.sh status
 
-# Journaux temps réel / récents par service (api | worker | dashboard | waha | postgres | redis | proxy)
+# Journaux récents par service (api | worker | dashboard | waha | postgres | redis | proxy)
 ./infra/scripts/deploy-vps.sh logs api 150
 ./infra/scripts/deploy-vps.sh logs waha 100
 
-# Déclencher une sauvegarde PostgreSQL manuelle immédiate
+# Redémarrer un service ciblé ou toute la stack (sans rebuild, recharge shared/.env)
+./infra/scripts/deploy-vps.sh restart api
+./infra/scripts/deploy-vps.sh restart
+
+# Déclencher une sauvegarde PostgreSQL manuelle immédiate (+ checksum)
 ./infra/scripts/deploy-vps.sh backup
+
+# Créer l'admin initial si absent
+./infra/scripts/deploy-vps.sh seed
+
+# Diagnostic complet (wrapper, config, sudoers, cron, disque, PG, Redis, /health)
+./infra/scripts/deploy-vps.sh doctor
 ```
+
+Pour l'**audit complet des logs** (`journalctl`, `/var/log/nginx/error.log`, `san-wa-backup.log`), l'inspection PG/Redis, le redémarrage des démons hôtes (`systemd`, `nginx`, `docker`) et la réinstallation idempotente des services hôtes, consultez **Section 10.1** de [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) et la **Fiche #08** de [docs/RUNBOOKS.md](./docs/RUNBOOKS.md).
 
 ### Sauvegardes & Restauration PostgreSQL
 
-Les sauvegardes quotidiennes sont stockées au format custom compressé (`pg_dump -Fc`) dans `/home/<deploy-user>/backups/postgres/`.
+Les sauvegardes quotidiennes sont stockées au format custom compressé (`pg_dump -Fc`) dans `<APP_DIR>/backups/postgres/`, avec un checksum `.sha256` et une rétention de 7 jours.
 
 ```bash
 # Sur le VPS (en root) : tester un dump sur un conteneur éphémère sans toucher la prod
+APP_DIR="$(sudo /usr/local/sbin/san-wa-deploy app-dir)"
 docker run -d --rm --name pg-restore-check -e POSTGRES_USER=san_wa -e POSTGRES_PASSWORD=tmp -e POSTGRES_DB=san_whatsapp_api postgres:16-alpine
-docker exec -i pg-restore-check pg_restore -U san_wa -d san_whatsapp_api --clean --if-exists < /home/<deploy-user>/backups/postgres/DERNIER_FICHIER.dump
+docker exec -i pg-restore-check pg_restore -U san_wa -d san_whatsapp_api --clean --if-exists < "${APP_DIR}/backups/postgres/DERNIER_FICHIER.dump"
 docker rm -f pg-restore-check
 ```
 
@@ -349,53 +404,125 @@ Pour une procédure de restauration complète en production, voir [docs/RUNBOOKS
 
 ### Rollback Atomique sous 30 s
 
-En cas de régression après une mise en ligne, rebasculez instantanément `/home/<deploy-user>/current` sur la release N-1 (5 dernières conservées) :
+En cas de régression après une mise en ligne, le wrapper rebascule `<APP_DIR>/current` sur la release N-1 et redémarre les images déjà construites (5 dernières conservées) :
 
 ```bash
 ./infra/scripts/deploy-vps.sh rollback
 # Ou cibler une release précise :
-./infra/scripts/deploy-vps.sh rollback 20261207_180207
+./infra/scripts/deploy-vps.sh rollback 20261209_155458_abc1234
 ```
+
+> Le rollback ne annule pas les migrations PostgreSQL : elles doivent rester rétro-compatibles. Pour une migration destructive, utilisez la procédure de restauration de [docs/RUNBOOKS.md](./docs/RUNBOOKS.md).
 
 ### Gestion Circuit Breaker `timelock_463` & Bascule Driver (`WA_DRIVER`)
 
 - **En cas d'erreur WhatsApp `463` :** La session passe automatiquement en `timelock_463`, sa file BullMQ est mise en pause et la génération de liens QR est bloquée jusqu'à l'échéance de sécurité pour éviter un bannissement permanent. Consultez le Dashboard (`/sessions`) et n'autorisez la reprise qu'après expiration du délai.
-- **Basculer de moteur WhatsApp (`waha_gows` → `baileys` ou `meta_cloud`) en `< 30 s` :** Éditez `WA_DRIVER` dans `/home/<deploy-user>/shared/.env` puis exécutez `sudo /usr/local/sbin/san-wa-deploy boot`. Les applications, clés, quotas et flows JSONB restent inchangés.
+- **Basculer de moteur WhatsApp (`waha_gows` → `baileys` ou `meta_cloud`) en `< 30 s` :** Éditez `WA_DRIVER` dans `<APP_DIR>/shared/.env` puis exécutez `./infra/scripts/deploy-vps.sh restart` (ou `sudo /usr/local/sbin/san-wa-deploy restart` sur le VPS — recrée les conteneurs avec le nouvel environnement sans rebuild). Les applications, clés, quotas et flows JSONB restent inchangés.
 
 ### Passer à plusieurs numéros WhatsApp (WAHA Plus)
 
 Si vous souhaitez connecter **2 à 20 numéros WhatsApp différents** en parallèle sur le même serveur (avec toujours autant d'apps par numéro) :
-1. Remplacez `WAHA_IMAGE=devlikeapro/waha:gows` par votre image/licence `WAHA Plus` dans `/home/<deploy-user>/shared/.env`.
-2. Exécutez `sudo /usr/local/sbin/san-wa-deploy up`.
+1. Remplacez `WAHA_IMAGE=devlikeapro/waha:gows` par votre image/licence `WAHA Plus` dans `<APP_DIR>/shared/.env`.
+2. Exécutez `sudo /usr/local/sbin/san-wa-deploy boot` (télécharge l'image et recrée les conteneurs concernés).
 3. Créez de nouvelles sessions dans `/sessions` (laissez l'identifiant WAHA vide pour génération automatique) et attribuez-leur des proxies sticky résidentiels distincts.
 
 ---
 
 ## Développement Local & Quality Gates
 
-### Prérequis
-- Node.js `22+`, `pnpm 10.34.9`
-- PostgreSQL `16+` & Redis `7+`
+Trois parcours autonomes permettent de démarrer le projet localement sans dépendre d'un serveur externe.
 
-### Installation & Lancement Local
+### Parcours A — Développement local avec Docker pour PostgreSQL, Redis et WAHA (recommandé)
+
+Prérequis : **Node.js `22+`**, **`pnpm 10.34.9`** (`corepack enable`), **Docker Compose v2**.
 
 ```bash
+# 1. Démarrer PostgreSQL 16 (dev + test), Redis 7 et WAHA GOWS sur 127.0.0.1
+docker compose -f infra/docker-compose.dev.yml up -d
+
+# 2. Installer les dépendances et copier l'environnement local (ports 5433, 6379, 3001)
 pnpm install
 cp .env.example .env
 
-# Optionnel : PostgreSQL 18 utilisateur local (port 5433)
-bash infra/scripts/local-pg.sh start
-
-# Migrations Drizzle & seed admin initial
+# 3. Appliquer les migrations Drizzle sur la base dev ET sur la base test
 pnpm --filter @san/api db:migrate
-pnpm --filter @san/api db:seed
+DATABASE_URL=postgres://san_wa:san_wa_dev@127.0.0.1:5433/san_whatsapp_api_test pnpm --filter @san/api db:migrate
 
-# Build contrats + services dev
+# 4. Créer l'administrateur initial et compiler les contrats partagés
+pnpm --filter @san/api db:seed
 pnpm --filter @san/contracts build
+
+# 5. Lancer les 3 processus dans 3 terminaux séparés
 pnpm --filter @san/api dev          # Fastify API sur http://localhost:3333
 pnpm --filter @san/api dev:worker   # BullMQ Workers
 pnpm --filter @san/dashboard dev    # Next.js 15 sur http://localhost:3000
 ```
+
+### Parcours B — Stack complète en local via Docker (zéro installation Node/PostgreSQL/Redis)
+
+Prérequis : **Docker Engine `24+`** & **Compose v2**.
+
+```bash
+# 1. Créer un .env local à partir du modèle production adapté à localhost
+PG_PASS="$(openssl rand -hex 16)"
+sed \
+  -e "s|__POSTGRES_PASSWORD__|${PG_PASS}|g" \
+  -e "s|__WAHA_API_KEY__|$(openssl rand -hex 16)|g" \
+  -e "s|__WAHA_WEBHOOK_SECRET__|$(openssl rand -hex 32)|g" \
+  -e "s|__ENCRYPTION_KEY__|$(openssl rand -hex 32)|g" \
+  -e "s|https://__DOMAIN__|http://localhost:3000|g" \
+  -e "s|__ADMIN_EMAIL__|admin@san-gateway.local|g" \
+  -e "s|__ADMIN_PASSWORD__|ChangeMe123!Strong|g" \
+  .env.production.example > .env
+
+# 2. Construire et démarrer les 7 conteneurs (exposé uniquement sur 127.0.0.1:3000)
+docker compose -f infra/docker-compose.yml up -d --build
+
+# 3. Appliquer les migrations et créer l'admin dans le conteneur API
+docker compose -f infra/docker-compose.yml run --rm --no-deps api node apps/api/dist/infrastructure/db/migrate.js
+docker compose -f infra/docker-compose.yml run --rm --no-deps api node apps/api/dist/infrastructure/db/seed.js
+```
+
+Ouvrez ensuite `http://localhost:3000/login` (`admin@san-gateway.local` / `ChangeMe123!Strong`).
+
+### Parcours C — Installation native PostgreSQL 16 & Redis 7 sans Docker
+
+Prérequis : **Node.js `22+`**, **`pnpm 10.34.9`**, **PostgreSQL `16+`**, **Redis `7+`**.
+
+<details>
+<summary>Commandes d'installation Ubuntu/Debian, macOS et initialisation SQL</summary>
+
+```bash
+# Ubuntu / Debian
+sudo apt-get update && sudo apt-get install -y postgresql redis-server
+sudo systemctl enable --now postgresql redis-server
+
+# macOS (Homebrew)
+brew install postgresql@16 redis
+brew services start postgresql@16 && brew services start redis
+```
+
+Option 1 — Créer l'utilisateur et les deux bases dans votre serveur PostgreSQL système (port `5432`) :
+
+```sql
+CREATE ROLE san_wa WITH LOGIN PASSWORD 'san_wa_dev';
+CREATE DATABASE san_whatsapp_api OWNER san_wa;
+CREATE DATABASE san_whatsapp_api_test OWNER san_wa;
+```
+
+Puis ajustez `5433` → `5432` dans `.env` (`DATABASE_URL` et `TEST_DATABASE_URL`), et exécutez `pnpm --filter @san/api db:migrate`, la migration de `TEST_DATABASE_URL` et `pnpm --filter @san/api db:seed`.
+
+Option 2 — Cluster PostgreSQL utilisateur éphémère sur le port `5433` (sans modifier le serveur système, `psql`/`pg_ctl` auto-détectés) :
+
+```bash
+bash infra/scripts/local-pg.sh start
+cp .env.example .env
+pnpm --filter @san/api db:migrate
+DATABASE_URL=postgres://san_wa:san_wa_dev@127.0.0.1:5433/san_whatsapp_api_test pnpm --filter @san/api db:migrate
+pnpm --filter @san/api db:seed
+```
+
+</details>
 
 > Les identifiants initiaux de développement et de production sont lus exclusivement depuis `.env` (`ADMIN_SEED_EMAIL` / `ADMIN_SEED_PASSWORD`). Changez-les dès votre première connexion et ne commitez jamais `.env`.
 

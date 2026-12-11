@@ -8,16 +8,18 @@ Merci de votre intérêt pour **SAN WhatsApp Gateway**, un projet open-source so
 
 - **Node.js** `>= 22.0.0`
 - **pnpm** `10.34.9` (Corepack : `corepack enable`)
-- **PostgreSQL** `16+`
-- **Redis** `7+`
+- **Docker Compose v2** (recommandé pour PostgreSQL 16 + Redis 7 + WAHA GOWS), **ou** installations natives **PostgreSQL `16+`** et **Redis `7+`** (voir [README.md](./README.md#développement-local--quality-gates)).
 
-Installation initiale :
+Installation initiale avec la stack Docker de développement :
 
 ```bash
+docker compose -f infra/docker-compose.dev.yml up -d
 pnpm install
 cp .env.example .env
 pnpm --filter @san/api db:migrate
+DATABASE_URL=postgres://san_wa:san_wa_dev@127.0.0.1:5433/san_whatsapp_api_test pnpm --filter @san/api db:migrate
 pnpm --filter @san/api db:seed
+pnpm --filter @san/contracts build
 ```
 
 ---

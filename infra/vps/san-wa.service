@@ -1,0 +1,17 @@
+[Unit]
+Description=SAN WhatsApp Gateway (Docker Compose)
+Documentation=https://github.com/alexsan-dev/san_whatsapp_api
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/san-wa-deploy boot
+ExecStop=/usr/local/sbin/san-wa-deploy stop
+TimeoutStartSec=900
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target
