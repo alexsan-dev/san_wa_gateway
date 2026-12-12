@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/alexsan-dev/san_whatsapp_api/main/logos/logo_dark.svg">
-  <img alt="SAN WhatsApp Gateway" src="https://raw.githubusercontent.com/alexsan-dev/san_whatsapp_api/main/logos/logo_light.svg" width="340">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/alexsan-dev/san_wa_gateway/main/logos/logo_dark.svg">
+  <img alt="SAN WhatsApp Gateway" src="https://raw.githubusercontent.com/alexsan-dev/san_wa_gateway/main/logos/logo_light.svg" width="340">
 </picture>
 
 # SAN WhatsApp Gateway
@@ -65,7 +65,7 @@ sudo npx @alexsan-dev/san-wa-gateway
 
 ```bash
 # [Run on VPS as root / sudo]
-git clone https://github.com/alexsan-dev/san_whatsapp_api.git /opt/san-wa-src
+git clone https://github.com/alexsan-dev/san_wa_gateway.git /opt/san-wa-src
 cd /opt/san-wa-src
 sudo ./install.sh
 ```

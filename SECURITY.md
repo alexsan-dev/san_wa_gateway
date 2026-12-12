@@ -5,7 +5,7 @@
 If you discover a security vulnerability in **SAN WhatsApp Gateway**, **do not open a public GitHub issue**.
 
 Please submit a private report via **GitHub Security Advisories**:
-- `https://github.com/alexsan-dev/san_whatsapp_api/security/advisories/new`
+- `https://github.com/alexsan-dev/san_wa_gateway/security/advisories/new`
 
 Include as much actionable detail as possible:
 - Affected version or commit SHA (`git rev-parse HEAD`).

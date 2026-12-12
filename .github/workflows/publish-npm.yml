@@ -72,7 +72,7 @@ jobs:
           IS_TRUSTED="false"
           if [ "${TRUSTED_NORM}" = "true" ] || [ "${TRUSTED_NORM}" = "1" ] || [ "${TRUSTED_NORM}" = "yes" ]; then
             IS_TRUSTED="true"
-          elif [ "${REPO_FULL_NAME}" = "alexsan-dev/san_whatsapp_api" ] && [ "${TRUSTED_NORM}" != "false" ] && [ "${TRUSTED_NORM}" != "0" ]; then
+          elif [ "${REPO_FULL_NAME}" = "alexsan-dev/san_wa_gateway" ] && [ "${TRUSTED_NORM}" != "false" ] && [ "${TRUSTED_NORM}" != "0" ]; then
             IS_TRUSTED="true"
           fi
 

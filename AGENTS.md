@@ -7,7 +7,7 @@
 ## 0. PUBLIC OPEN-SOURCE REPOSITORY CONTRACT (MANDATORY FOR ALL AI AGENTS)
 
 > **AUDIENCE & DISTRIBUTION:** **`SAN WhatsApp Gateway` is a PUBLIC OPEN-SOURCE project (MIT License) designed for a wide public audience** of developers, agencies, SMBs, and self-hosters worldwide.  
-> Every commit, Pull Request, doc, test, script, and configuration change you make MUST assume immediate public visibility on GitHub (`https://github.com/alexsan-dev/san_whatsapp_api`) and portability across community forks.
+> Every commit, Pull Request, doc, test, script, and configuration change you make MUST assume immediate public visibility on GitHub (`https://github.com/alexsan-dev/san_wa_gateway`) and portability across community forks.
 
 Every AI coding agent or human contributor working in this repository MUST strictly enforce these six invariants:
 

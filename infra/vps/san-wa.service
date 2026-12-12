@@ -1,6 +1,6 @@
 [Unit]
 Description=SAN WhatsApp Gateway (Docker Compose)
-Documentation=https://github.com/alexsan-dev/san_whatsapp_api
+Documentation=https://github.com/alexsan-dev/san_wa_gateway
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target

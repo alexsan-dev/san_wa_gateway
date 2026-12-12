@@ -232,7 +232,7 @@ REPO_URL=""
 if command -v git >/dev/null 2>&1 && [[ -d "${ROOT_DIR}/.git" ]]; then
   REPO_URL="$(git -C "${ROOT_DIR}" remote get-url origin 2>/dev/null || true)"
 fi
-[[ -n "${REPO_URL}" ]] || REPO_URL="https://github.com/alexsan-dev/san_whatsapp_api.git"
+[[ -n "${REPO_URL}" ]] || REPO_URL="https://github.com/alexsan-dev/san_wa_gateway.git"
 
 render_production_env() {
   local out_file="$1"

@@ -292,7 +292,7 @@ SAN_WA_PROXY_MODE="$([ "${SKIP_NGINX}" -eq 1 ] && echo existing || echo standalo
 SAN_WA_DB_MODE="bundled"
 SAN_WA_REDIS_MODE="bundled"
 SAN_WA_BUILD_MODE="ghcr"
-SAN_WA_REPO_URL="https://github.com/alexsan-dev/san_whatsapp_api.git"
+SAN_WA_REPO_URL="https://github.com/alexsan-dev/san_wa_gateway.git"
 EOF
 install -o root -g root -m 0640 /etc/san-wa/san-wa.conf.tmp /etc/san-wa/san-wa.conf
 ln -sfn /etc/san-wa/san-wa.conf /etc/san-wa/gateway.conf

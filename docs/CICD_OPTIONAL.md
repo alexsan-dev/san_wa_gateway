@@ -122,11 +122,11 @@ When pushing local edits without waiting for GitHub Actions:
 1. Publish the initial version of the package once manually (`npm publish --access public`) so the package exists on [npmjs.com](https://www.npmjs.com).
 2. Open your package **Publishing access** page on npmjs.com -> **Trusted Publisher** -> **GitHub Actions** and fill in:
    - **Organization or user:** `alexsan-dev` (or your fork owner)
-   - **Repository:** `san_whatsapp_api` (or your fork name)
+   - **Repository:** `san_wa_gateway` (or your fork name)
    - **Workflow filename:** `publish-npm.yml`
    - **Environment name:** *(leave blank)*
 3. [`.github/workflows/publish-npm.yml`](../.github/workflows/publish-npm.yml) runs on **Node.js 24** (`npm >= 11.5.1`) with `id-token: write`, omits `NODE_AUTH_TOKEN` / `registry-url` in OIDC mode so `npm` performs native OIDC token exchange, and publishes with cryptographic `--provenance`.
-4. **Forks:** on `alexsan-dev/san_whatsapp_api`, OIDC Trusted Publishing is enabled automatically when `NPM_TOKEN` is absent. On community forks, set the repository variable **`NPM_TRUSTED_PUBLISHER=true`** under **Settings -> Secrets and variables -> Actions -> Variables** (or configure the optional **`NPM_TOKEN`** fallback secret).
+4. **Forks:** on `alexsan-dev/san_wa_gateway`, OIDC Trusted Publishing is enabled automatically when `NPM_TOKEN` is absent. On community forks, set the repository variable **`NPM_TRUSTED_PUBLISHER=true`** under **Settings -> Secrets and variables -> Actions -> Variables** (or configure the optional **`NPM_TOKEN`** fallback secret).
 
 #### 2. Optional Fallback (`NPM_TOKEN` Secret)
 

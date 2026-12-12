@@ -57,7 +57,7 @@ sudo npx @alexsan-dev/san-wa-gateway
 ```bash
 # [Run on VPS as root / sudo]
 apt-get update && apt-get install -y git
-git clone https://github.com/alexsan-dev/san_whatsapp_api.git /opt/san-wa-src
+git clone https://github.com/alexsan-dev/san_wa_gateway.git /opt/san-wa-src
 cd /opt/san-wa-src
 sudo ./install.sh
 ```

@@ -23,11 +23,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/alexsan-dev/san_whatsapp_api.git"
+    "url": "git+https://github.com/alexsan-dev/san_wa_gateway.git"
   },
-  "homepage": "https://github.com/alexsan-dev/san_whatsapp_api#readme",
+  "homepage": "https://github.com/alexsan-dev/san_wa_gateway#readme",
   "bugs": {
-    "url": "https://github.com/alexsan-dev/san_whatsapp_api/issues"
+    "url": "https://github.com/alexsan-dev/san_wa_gateway/issues"
   },
   "type": "module",
   "bin": {
