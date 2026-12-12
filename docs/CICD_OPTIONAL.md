@@ -11,7 +11,7 @@
 | :--- | :--- | :--- | :--- |
 | [`.github/workflows/release-images.yml`](../.github/workflows/release-images.yml) | Push to `main`, `v*` tag, manual | Builds multi-arch (`linux/amd64`, `linux/arm64`) `san-wa-api` and `san-wa-dashboard` images (`NEXT_PUBLIC_API_URL=""`) and pushes to GHCR | Yes (publishes to the fork owner's lowercase GHCR namespace) |
 | [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) | Pull Requests, Push to `main`, manual | Runs full `quality_gate` (lint, typecheck, fitness, `install.sh --dry-run`, `verify-npm-package`, Compose profile config, Vitest suite against PG+Redis) + **optional** `deploy_vps` job | Yes (`deploy_vps` automatically skips when VPS secrets are absent) |
-| [`.github/workflows/publish-npm.yml`](../.github/workflows/publish-npm.yml) | `v*` tag, manual | Verifies package integrity, packs & smoke-tests CLI tarball, and publishes `@alexsan-dev/san-wa-gateway` to npm via keyless Trusted Publishing (OIDC) or optional `NPM_TOKEN` fallback (supports `dry_run`, `dist_tag`, `ignore_skip_actions`) | Yes (automatically skips on forks unless `NPM_TRUSTED_PUBLISHER=true` or `NPM_TOKEN` is set) |
+| [`.github/workflows/publish-npm.yml`](../.github/workflows/publish-npm.yml) | GitHub Release published, `v*` tag, manual | Verifies package integrity, packs & smoke-tests CLI tarball, publishes `@alexsan-dev/san-wa-gateway` to npm via keyless Trusted Publishing (OIDC) or optional `NPM_TOKEN` fallback, and ensures a GitHub Release exists from `CHANGELOG.md` on tag/manual runs (supports `dry_run`, `dist_tag`, `ignore_skip_actions`) | Yes (automatically skips on forks unless `NPM_TRUSTED_PUBLISHER=true` or `NPM_TOKEN` is set) |
 
 ### Pausing Workflows (`SKIP_ACTIONS`)
 
@@ -137,18 +137,25 @@ If you prefer token-based CI publishing instead of OIDC:
 
 #### 3. Triggering a Release
 
-Push a matching SemVer tag (where `package.json` version equals `<tag>` without `v`), or trigger **Publish npm Package** manually via `workflow_dispatch`:
+Choose either of these two flows (ensure `SKIP_ACTIONS` is disabled, or pass `ignore_skip_actions=true` on manual `workflow_dispatch`):
 
-- **Manual `workflow_dispatch` inputs:**
-  - `dry_run` (`false`): validate everything and run `npm publish --dry-run` without publishing.
-  - `dist_tag` (`latest`): target npm dist-tag (for example `latest` or `next`).
-  - `ignore_skip_actions` (`false`): run this workflow even while `SKIP_ACTIONS` is enabled.
+- **Option 1 - Via GitHub Releases UI (Recommended):**
+  1. Bump the version across the repository (`package.json`, workspace packages, `infra/vps/san-wa`, `apps/api/src/application/system/release-notes.ts`) and push to `main`.
+  2. Open **Releases -> Draft a new release** on GitHub, choose or create tag `vX.Y.Z` matching `package.json`, and click **Publish release** -> automatically publishes `@alexsan-dev/san-wa-gateway@X.Y.Z` to npm.
+- **Option 2 - Via Git tag push:**
+  Push a matching SemVer tag (`vX.Y.Z` matching `package.json` without `v`) -> publishes `@alexsan-dev/san-wa-gateway@X.Y.Z` to npm **and** automatically creates the GitHub Release `vX.Y.Z` using the matching `CHANGELOG.md` section.
 
 ```bash
 # [Run on local workstation]
 git tag -a v0.2.1 -m "Release v0.2.1"
 git push origin main --follow-tags
 ```
+
+- **Pre-releases:** GitHub pre-releases or SemVer pre-release versions containing `-` (such as `0.3.0-rc.1`) automatically publish under the npm `next` dist-tag instead of `latest`.
+- **Manual `workflow_dispatch` inputs:**
+  - `dry_run` (`false`): validate everything and run `npm publish --dry-run` without publishing.
+  - `dist_tag` (`latest`): target npm dist-tag (for example `latest` or `next`).
+  - `ignore_skip_actions` (`false`): run this workflow even while `SKIP_ACTIONS` is enabled.
 
 ### Option B — Local Automated Release Script (`release-npm.sh`)
 

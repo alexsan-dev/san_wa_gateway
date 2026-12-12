@@ -1,6 +1,8 @@
 name: Publish npm Package (@alexsan-dev/san-wa-gateway)
 
 on:
+  release:
+    types: [published]
   push:
     tags:
       - 'v*'
@@ -23,8 +25,12 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
+
+concurrency:
+  group: publish-npm-${{ github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   gate:
@@ -134,17 +140,37 @@ jobs:
             fi
           fi
 
-      - name: Verify git tag matches package.json version
+      - name: Verify release tag matches package.json version
         if: steps.check_auth.outputs.enabled == 'true'
+        env:
+          EVENT_RELEASE_TAG: ${{ github.event.release.tag_name || '' }}
+          EVENT_IS_PRERELEASE: ${{ github.event.release.prerelease || false }}
+          INPUT_DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dist_tag || '' }}
         run: |
           PKG_NAME="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("package.json","utf8")).name)')"
           PKG_VERSION="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("package.json","utf8")).version)')"
           echo "PKG_NAME=${PKG_NAME}" >> "$GITHUB_ENV"
           echo "PKG_VERSION=${PKG_VERSION}" >> "$GITHUB_ENV"
-          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v${PKG_VERSION}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version v${PKG_VERSION}."
+
+          EXPECTED_TAG="v${PKG_VERSION}"
+          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            if [ "${EVENT_RELEASE_TAG}" != "${EXPECTED_TAG}" ]; then
+              echo "::error::Release tag ${EVENT_RELEASE_TAG} does not match package.json version ${EXPECTED_TAG}."
+              exit 1
+            fi
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "${EXPECTED_TAG}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${EXPECTED_TAG}."
             exit 1
           fi
+
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ -n "${INPUT_DIST_TAG}" ]; then
+            RESOLVED_DIST_TAG="${INPUT_DIST_TAG}"
+          elif [ "${EVENT_IS_PRERELEASE}" = "true" ] || [[ "${PKG_VERSION}" == *-* ]]; then
+            RESOLVED_DIST_TAG="next"
+          else
+            RESOLVED_DIST_TAG="latest"
+          fi
+          echo "DIST_TAG=${RESOLVED_DIST_TAG}" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         if: steps.check_auth.outputs.enabled == 'true'
@@ -185,14 +211,10 @@ jobs:
 
       - name: Publish package to npm (Dry Run)
         if: steps.check_auth.outputs.enabled == 'true' && steps.check_auth.outputs.auth_mode == 'dry_run'
-        env:
-          DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dist_tag || 'latest' }}
         run: npm publish --dry-run --access public --tag "${DIST_TAG}"
 
       - name: Publish package to npm (Trusted Publishing OIDC)
         if: steps.check_auth.outputs.enabled == 'true' && steps.check_auth.outputs.auth_mode == 'oidc' && steps.check_published.outputs.already_published != 'true'
-        env:
-          DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dist_tag || 'latest' }}
         run: |
           unset NODE_AUTH_TOKEN NPM_TOKEN || true
           npm publish --access public --provenance --tag "${DIST_TAG}"
@@ -201,5 +223,53 @@ jobs:
         if: steps.check_auth.outputs.enabled == 'true' && steps.check_auth.outputs.auth_mode == 'token' && steps.check_published.outputs.already_published != 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dist_tag || 'latest' }}
         run: npm publish --access public --provenance --tag "${DIST_TAG}"
+
+      - name: Ensure GitHub Release exists
+        if: >-
+          steps.check_auth.outputs.enabled == 'true' &&
+          steps.check_auth.outputs.auth_mode != 'dry_run' &&
+          github.event_name != 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RELEASE_TAG="v${PKG_VERSION}"
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            echo "::notice::GitHub Release ${RELEASE_TAG} already exists - skipping creation."
+            exit 0
+          fi
+
+          rm -f /tmp/release-notes.md
+          node -e '
+            const fs = require("node:fs");
+            const ver = process.argv[1];
+            if (!fs.existsSync("CHANGELOG.md")) process.exit(0);
+            const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+            const start = lines.findIndex((l) => l.startsWith(`## [${ver}]`));
+            if (start === -1) process.exit(0);
+            const bodyLines = [];
+            for (let i = start + 1; i < lines.length; i += 1) {
+              if (/^## \[/.test(lines[i])) break;
+              bodyLines.push(lines[i]);
+            }
+            const body = bodyLines.join("\n").trim();
+            if (body) fs.writeFileSync("/tmp/release-notes.md", body + "\n", "utf8");
+          ' "${PKG_VERSION}"
+
+          ARGS=(release create "${RELEASE_TAG}" --title "${RELEASE_TAG}")
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            ARGS+=(--verify-tag)
+          else
+            ARGS+=(--target "${GITHUB_SHA}")
+          fi
+          if [[ "${PKG_VERSION}" == *-* ]]; then
+            ARGS+=(--prerelease)
+          fi
+          if [ -s /tmp/release-notes.md ]; then
+            ARGS+=(--notes-file /tmp/release-notes.md)
+          else
+            ARGS+=(--generate-notes)
+          fi
+
+          gh "${ARGS[@]}"
+          rm -f /tmp/release-notes.md
