@@ -26,8 +26,8 @@ export function createIdempotencyHooks(redis: Redis) {
     const headerVal = Array.isArray(rawKey) ? rawKey[0] : rawKey;
 
     if (!headerVal || !uuidV4Schema.safeParse(headerVal).success) {
-      throw new AppError('VALIDATION_FAILED', 'En-tête Idempotency-Key (UUIDv4) obligatoire.', {
-        'idempotency-key': ['Un identifiant UUIDv4 valide est requis.'],
+      throw new AppError('VALIDATION_FAILED', 'Idempotency-Key (UUIDv4) header is required.', {
+        'idempotency-key': ['A valid UUIDv4 identifier is required.'],
       });
     }
 
@@ -55,7 +55,7 @@ export function createIdempotencyHooks(redis: Redis) {
     if (evalRes[0] === 3) {
       throw new AppError(
         'OPERATION_IN_PROGRESS',
-        'Une requête identique est déjà en cours de traitement pour cette Idempotency-Key.'
+        'An identical request with this Idempotency-Key is already in progress.'
       );
     }
 

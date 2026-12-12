@@ -27,7 +27,7 @@ import { z } from '../zod.js';
 
 const idParams = z.object({ id: z.string().uuid() });
 const errResp = {
-  description: 'Erreur normalisée',
+  description: 'Canonical error response',
   content: { 'application/json': { schema: ErrorEnvelopeSchema } },
 };
 
@@ -46,7 +46,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     },
     responses: {
       202: {
-        description: 'Message accepté en file anti-ban (202 Accepted)',
+        description: 'Message accepted into anti-ban outbound queue (202 Accepted)',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(SendMessageAcceptedDataSchema) } },
       },
       409: errResp,
@@ -64,7 +64,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     request: { params: idParams },
     responses: {
       200: {
-        description: 'Statut détaillé du message',
+        description: 'Detailed message delivery status',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(MessageDtoSchema) } },
       },
       404: errResp,
@@ -79,7 +79,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     request: { query: PaginationQuerySchema },
     responses: {
       200: {
-        description: 'Liste des flows et triggers',
+        description: 'List flows and keyword triggers',
         content: { 'application/json': { schema: createPaginatedEnvelopeSchema(FlowDtoSchema) } },
       },
     },
@@ -93,7 +93,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     request: { body: { content: { 'application/json': { schema: CreateFlowRequestSchema } } } },
     responses: {
       201: {
-        description: 'Flow créé (v1)',
+        description: 'Flow created (v1)',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(FlowDtoSchema) } },
       },
     },
@@ -107,7 +107,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     request: { params: idParams },
     responses: {
       200: {
-        description: 'Détail flow + versions',
+        description: 'Flow details and versions',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(FlowDtoSchema) } },
       },
     },
@@ -121,7 +121,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     request: { params: idParams, body: { content: { 'application/json': { schema: CreateFlowVersionRequestSchema } } } },
     responses: {
       201: {
-        description: 'Nouvelle version publiée',
+        description: 'New flow version published',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(FlowVersionDtoSchema) } },
       },
     },
@@ -135,7 +135,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     request: { params: idParams, body: { content: { 'application/json': { schema: ToggleFlowRequestSchema } } } },
     responses: {
       200: {
-        description: 'Statut activation mis à jour',
+        description: 'Flow activation status updated',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(FlowDtoSchema) } },
       },
     },
@@ -148,7 +148,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     request: { body: { content: { 'application/json': { schema: WahaInboundWebhookSchema } } } },
     responses: {
       200: {
-        description: 'Webhook WAHA ingéré',
+        description: 'Inbound WAHA webhook ingested',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(WahaInboundAckSchema) } },
       },
       401: errResp,
@@ -163,7 +163,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     request: { query: PaginationQuerySchema },
     responses: {
       200: {
-        description: 'Événements en Dead Letter Queue',
+        description: 'Dead Letter Queue webhook events',
         content: { 'application/json': { schema: createPaginatedEnvelopeSchema(OutboxDlqItemDtoSchema) } },
       },
     },
@@ -177,7 +177,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     request: { params: idParams },
     responses: {
       200: {
-        description: 'Événement DLQ remis en file',
+        description: 'DLQ event requeued for delivery',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(ReplayDlqResponseDataSchema) } },
       },
     },
@@ -191,7 +191,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     request: { query: PaginationQuerySchema },
     responses: {
       200: {
-        description: 'Historique paginé des messages',
+        description: 'Paginated message history',
         content: { 'application/json': { schema: createPaginatedEnvelopeSchema(MessageDtoSchema) } },
       },
     },
@@ -205,7 +205,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     request: { query: PaginationQuerySchema },
     responses: {
       200: {
-        description: 'Journal d’audit administratif',
+        description: 'Administrative audit log',
         content: { 'application/json': { schema: createPaginatedEnvelopeSchema(AuditLogDtoSchema) } },
       },
     },
@@ -218,7 +218,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     security: adminSec,
     responses: {
       200: {
-        description: 'Métriques agrégées 24h',
+        description: '24h aggregated metrics summary',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(MetricsSummaryDtoSchema) } },
       },
     },
@@ -230,7 +230,7 @@ export function registerRuntimePaths(registry: OpenAPIRegistry): void {
     tags: ['Observability'],
     security: adminSec,
     responses: {
-      200: { description: 'Flux SSE événements temps réel' },
+      200: { description: 'Real-time live events SSE stream' },
       401: errResp,
     },
   });

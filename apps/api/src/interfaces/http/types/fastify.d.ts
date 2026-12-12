@@ -6,6 +6,7 @@ export interface AuthenticatedAdminContext {
   readonly email: string;
   readonly role: string;
   readonly totpEnabled: boolean;
+  readonly passwordChangedAt: Date | null;
   readonly createdAt: Date;
 }
 

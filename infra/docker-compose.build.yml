@@ -1,0 +1,21 @@
+# Local source build fallback overlay.
+# Automatically added by ./install.sh --build-local and san-wa up --build-local
+# when prebuilt GHCR images are unavailable or custom local patches are deployed.
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile.api
+
+  worker:
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile.api
+
+  dashboard:
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile.dashboard
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}

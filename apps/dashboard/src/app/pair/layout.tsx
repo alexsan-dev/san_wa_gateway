@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
 export const metadata: Metadata = {
-  title: 'Appairage WhatsApp Sécurisé — SAN Gateway',
-  description: 'Fenêtre éphémère isolée pour scan du QR code WhatsApp.',
+  title: 'Secure WhatsApp Pairing - SAN Gateway',
+  description: 'Isolated ephemeral window for scanning the WhatsApp QR code.',
   referrer: 'no-referrer',
   robots: { index: false, follow: false },
 };

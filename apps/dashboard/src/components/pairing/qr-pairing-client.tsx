@@ -7,6 +7,7 @@ import {
 } from '@san/contracts';
 import QRCode from 'qrcode';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useI18n } from '../../i18n/i18n-context';
 import { ApiClientError, apiMutateSuccess, getApiBaseUrl } from '../../lib/api-client';
 import { StatusBadge } from '../ui/state-views';
 import { QrStatusPanel, type PairUiPhase } from './qr-status-panel';
@@ -19,6 +20,7 @@ function formatCountdown(totalSec: number): string {
 }
 
 export function QrPairingClient() {
+  const { t } = useI18n();
   const [phase, setPhase] = useState<PairUiPhase>('booting');
   const [claimInfo, setClaimInfo] = useState<ClaimPairingResponseData | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -99,13 +101,13 @@ export function QrPairingClient() {
             setPhase('ready');
             startStream();
           } else {
-            setErrMsg('Jeton d’appairage manquant ou invalide dans le fragment URL.');
+            setErrMsg(t.pair.missingTokenError);
             setPhase('expired');
           }
         })
         .catch(() => {
           if (!aborted) {
-            setErrMsg('Jeton d’appairage manquant ou invalide dans le fragment URL.');
+            setErrMsg(t.pair.missingTokenError);
             setPhase('expired');
           }
         });
@@ -131,13 +133,13 @@ export function QrPairingClient() {
           else if (err.code === 'SESSION_TIMELOCK_463') setPhase('timelock_463');
           else setPhase('error');
         } else {
-          setErrMsg(err instanceof Error ? err.message : 'Erreur réseau');
+          setErrMsg(err instanceof Error ? err.message : t.pair.networkError);
           setPhase('error');
         }
       });
 
     return () => streamCleanupRef.current?.();
-  }, [startStream]);
+  }, [startStream, t.pair.missingTokenError, t.pair.networkError]);
 
   return (
     <main className="mx-auto flex min-h-screen max-w-4xl items-center justify-center p-4">
@@ -145,20 +147,20 @@ export function QrPairingClient() {
         <div className="order-2 flex flex-col justify-between gap-4 md:order-1">
           <div>
             <p className="font-mono text-xs font-semibold uppercase tracking-widest text-accent">
-              Canal Isolé · Sans Navigation Admin
+              {t.pair.eyebrow}
             </p>
             <h1 className="mt-2 text-xl font-bold text-on-surface">
-              {claimInfo ? `Connecter ${claimInfo.label}` : 'Appairage WhatsApp Éphémère'}
+              {claimInfo ? `${t.pair.connectPrefix} ${claimInfo.label}` : t.pair.defaultTitle}
             </h1>
             <ol className="mt-4 space-y-2 text-xs text-on-surface-muted">
-              <li>1. Ouvrez WhatsApp sur le téléphone dédié.</li>
-              <li>2. Accédez à Appareils connectés → Connecter un appareil.</li>
-              <li>3. Scannez le QR code ci-contre avant expiration.</li>
+              <li>{t.pair.step1}</li>
+              <li>{t.pair.step2}</li>
+              <li>{t.pair.step3}</li>
             </ol>
           </div>
           <div className="rounded-md border border-border bg-surface-subtle p-3 text-xs text-on-surface-muted">
-            <p className="font-semibold text-on-surface">Sécurité active</p>
-            <p className="mt-1">Verrou mono-spectateur Redis · Cookie SameSite=Strict · Referrer-Policy: no-referrer</p>
+            <p className="font-semibold text-on-surface">{t.pair.securityTitle}</p>
+            <p className="mt-1">{t.pair.securityDetails}</p>
           </div>
         </div>
 
@@ -168,10 +170,10 @@ export function QrPairingClient() {
               status={phase === 'open' ? 'active' : phase === 'timelock_463' ? 'timelock_463' : 'pairing'}
               label={
                 phase === 'open'
-                  ? '1/3→3/3 Connecté'
+                  ? t.pair.badgeOpen
                   : phase === 'ready'
-                    ? '2/3 En attente scan'
-                    : '1/3 Vérification'
+                    ? t.pair.badgeReady
+                    : t.pair.badgeVerifying
               }
             />
             <span className="font-mono text-sm font-bold text-warning tabular-nums">

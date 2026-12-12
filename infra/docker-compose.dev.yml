@@ -1,7 +1,7 @@
-# Stack de DÉVELOPPEMENT LOCAL uniquement (PostgreSQL 16 + Redis 7 + WAHA GOWS).
-# Les ports sont bindés exclusivement sur 127.0.0.1 pour correspondre à .env.example :
+# Local development infrastructure stack (PostgreSQL 16 + Redis 7 + WAHA GOWS).
+# Host ports bind strictly to 127.0.0.1 to match .env.example:
 #   docker compose -f infra/docker-compose.dev.yml up -d
-# En production sur VPS, utilisez infra/docker-compose.yml via infra/vps/san-wa-deploy.
+# In production on a server, use ./install.sh and the san-wa CLI (infra/docker-compose.yml).
 
 volumes:
   dev_pg_data:

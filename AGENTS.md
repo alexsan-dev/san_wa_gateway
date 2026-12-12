@@ -16,7 +16,7 @@ Every AI coding agent or human contributor working in this repository MUST stric
 3. **Zero Dependency on Gitignored Local Tooling:** Application builds, scripts, linters, tests, fitness checks, and CI workflows MUST NEVER depend on `.agents/`, `design/`, `roadmaps/`, `.env`, or `.env.deploy`. Every command documented in `package.json` and `.github/workflows/` MUST pass cleanly on a fresh public clone or fork.
 4. **Fork-Safe & Portable Engineering:** CI workflows MUST stay green on community forks without repository deployment secrets; shell scripts, Playwright config, Dockerfiles, and Compose manifests MUST work cleanly across standard Linux, macOS, and CI runners.
 5. **Public-Audience Quality & Legal Hygiene:** Write clear, generic, self-contained documentation, UI copy, error messages, and code examples using synthetic fixtures only (never real phone numbers, customer emails, or live secrets). Only introduce permissive MIT-compatible runtime dependencies (`MIT`, `Apache-2.0`, `BSD`, `ISC`), and preserve the WhatsApp/Meta ToS disclaimer and `WA_DRIVER` reversibility contract.
-6. **Self-Sufficient Repository & Zero Ad-Hoc Server Drift:** Never create or hand-edit root wrappers (`/usr/local/sbin/*`), `systemd` units, cron jobs, `sudoers` files, or Nginx vhosts directly on a VPS without versioning them under `./infra/vps/`, making them idempotently installable via `./infra/scripts/provision-vps.sh` and `./infra/vps/bootstrap-vps.sh`, and documenting them in `./docs/DEPLOYMENT.md`, `./docs/INFRA.md`, and `./docs/RUNBOOKS.md`. Any new environment variable added to application code or Compose MUST be synchronized across `.env.example`, `.env.production.example`, and `./docs/DEPLOYMENT.md` (§6), and local development prerequisites (PostgreSQL dev + test DBs, Redis, WAHA) MUST remain reproducible in one command via `./infra/docker-compose.dev.yml` on any fresh public clone.
+6. **Self-Sufficient Repository & Zero Ad-Hoc Server Drift:** Never create or hand-edit root wrappers (`/usr/local/sbin/*`), `systemd` units, cron jobs, `sudoers` files, or Nginx vhosts directly on a VPS without versioning them under `./infra/vps/` or `./install.sh`, keeping them idempotently installable via `./install.sh` (or optional `./infra/scripts/provision-vps.sh`), and documenting them cleanly in `./docs/`. Any new environment variable added to application code or Compose MUST be synchronized across `.env.example`, `.env.production.example`, and `./docs/INSTALL.md` (§6), and local development prerequisites (PostgreSQL dev + test DBs, Redis, WAHA) MUST remain reproducible in one command via `./infra/docker-compose.dev.yml` on any fresh public clone.
 
 ---
 
@@ -24,17 +24,17 @@ Every AI coding agent or human contributor working in this repository MUST stric
 
 - **Monorepo (`pnpm` workspaces):**
   - `./packages/contracts/` — Frozen OpenAPI 3.1 contract (`openapi.yaml`), canonical JSON envelope, and shared Zod schemas (`@san/contracts`). **Contract-First:** edit schemas here first, then run `pnpm run contracts:generate` and `pnpm --filter @san/contracts build`.
-  - `./apps/api/` — Fastify v5 Control Plane HTTP/SSE + Drizzle ORM + BullMQ workers (`outbound.worker.ts` with `concurrency: 1` per session, `webhook-outbox.worker.ts` + DLQ) + `WhatsAppProviderPort` (`WA_DRIVER=waha_gows | baileys | meta_cloud`).
-  - `./apps/dashboard/` — Next.js 15 App Router UI + Tailwind CSS v4 (`apps/dashboard/src/styles/tokens/tokens.css` `--san-*`) + isolated ephemeral `/pair#t=...` screen.
-  - `./infra/` — `docker-compose.yml` (7 production containers), `docker-compose.dev.yml` + `postgres/init-dev-dbs.sql` (local PostgreSQL 16 dev+test, Redis 7, WAHA GOWS), Dockerfiles, Nginx config, `vps/` host provisioning toolkit (`san-wa-deploy`, `bootstrap-vps.sh`, `san-wa.service`, `san-wa-backup.cron`, `nginx-site.conf.template`), and `scripts/` (`provision-vps.sh`, `deploy-vps.sh`, `setup-gh-secrets.sh`, `local-pg.sh`, `audit-magic-values.sh`, `run-fitness.mjs`).
-  - `./docs/` & Env Templates — `.env.example` (local dev), `.env.production.example` (production placeholder template rendered by provisioners), `./docs/DEPLOYMENT.md`, `./docs/INFRA.md`, and `./docs/RUNBOOKS.md`.
+  - `./apps/api/` — Fastify v5 Control Plane HTTP/SSE + Drizzle ORM + BullMQ workers (`outbound.worker.ts` with `concurrency: 1` per session, `webhook-outbox.worker.ts` + DLQ) + `WhatsAppProviderPort` (`WA_DRIVER=waha_gows | baileys | meta_cloud`) + RFC 6238 TOTP 2FA.
+  - `./apps/dashboard/` — Next.js 15 App Router UI + Tailwind CSS v4 (`apps/dashboard/src/styles/tokens/tokens.css` `--san-*`) + EN/FR i18n (`apps/dashboard/src/i18n/`) + `/settings` 2FA UI + isolated ephemeral `/pair#t=...` screen.
+  - `./bin/` & `./install.sh` & `./infra/` — `npx` CLI wrapper (`bin/san-wa-gateway.mjs`), production-first server installer (`./install.sh`), `san-wa.conf.example`, `docker-compose.yml` (`bundled-postgres` & `bundled-redis` profiles, prebuilt GHCR images), `docker-compose.build.yml` (`--build-local` overlay), `docker-compose.dev.yml` + `postgres/init-dev-dbs.sql`, Dockerfiles, `proxy-templates/` (Nginx, CloudPanel, Caddy, Traefik), `vps/` (`san-wa` unified CLI, `san-wa-deploy` compat symlink, `bootstrap-vps.sh`, `san-wa.service`, `san-wa-backup.cron`, `nginx-site.conf.template`), and `scripts/` (`verify-npm-package.mjs`, `release-npm.sh`, `provision-vps.sh`, `deploy-vps.sh`, `setup-gh-secrets.sh`, `local-pg.sh`, `audit-magic-values.sh`, `run-fitness.mjs`), plus `.github/workflows/publish-npm.yml` for tag-triggered npm publishing.
+  - `./docs/` & Env Templates — `.env.example` (local dev), `.env.production.example` (production placeholder template rendered by `./install.sh`), `san-wa.conf.example`, `./docs/INSTALL.md`, `./docs/EXTERNAL_SERVICES.md`, `./docs/OPERATIONS.md`, `./docs/INFRA.md`, `./docs/RUNBOOKS.md`, `./docs/CICD_OPTIONAL.md`, `./docs/DEVELOPMENT.md`.
   - `./bruno/` & `./e2e/` — Bruno API suite and Playwright end-to-end tests.
 - **Engineering Budgets:** TypeScript `"strict": true` (zero `any`); file budgets `<= 300` lines (`apps/api/src`, `packages/contracts/src`) and `<= 220` lines (`apps/dashboard/src`); zero dependency cycles; zero real-service mocking of domain logic ("no testing theater").
 - **Mandatory Verification Gate (before claiming completion):**
   ```bash
   pnpm -r build && pnpm -r lint && pnpm -r typecheck && pnpm run fitness && pnpm -r test
-  # Plus shell syntax check when modifying ./infra/ scripts or wrappers:
-  bash -n infra/vps/san-wa-deploy infra/vps/bootstrap-vps.sh infra/scripts/*.sh
+  # Plus shell syntax check when modifying ./install.sh or ./infra/ scripts:
+  bash -n install.sh infra/vps/san-wa infra/vps/san-wa-deploy infra/vps/bootstrap-vps.sh infra/scripts/*.sh
   ```
 - **Governance & Community Files:** [LICENSE](./LICENSE), [CONTRIBUTING.md](./CONTRIBUTING.md), [SECURITY.md](./SECURITY.md), [README.md](./README.md).
 
@@ -42,46 +42,46 @@ Every AI coding agent or human contributor working in this repository MUST stric
 
 ## LOCAL SAN HARNESS ROUTING (applies only when `.agents/` is present locally)
 
-> **SAN AI Harness v3.0 (Dual-Harness) :** Orchestration libre via `/model` (`inherit-user-model`). Cycle natif `Plan → Execute` autorisé pour les tâches simples/mono-couche ; workers configurés dans `.agents/models.json` (`san-harness models`). Note : `.agents/` est volontairement exclu de Git (`.gitignore`) pour garder le dépôt public indépendant de l'atelier IA local.
+> **SAN AI Harness v3.0 (Dual-Harness):** Free orchestration via `/model` (`inherit-user-model`). Native `Plan -> Execute` is permitted for simple/single-layer tasks; multi-layer features, Studio UI Duels, or `san-qa-auditor` security audits use worker profiles in `.agents/models.json`. Note: `.agents/` is intentionally excluded from Git (`.gitignore`) so the public repository never depends on local AI tooling.
 
-### 1. Principes Directeurs (Légers & Adaptatifs)
+### 1. Core Principles (Lightweight & Adaptive)
 
-1. **Orchestration Adaptative (Dual-Harness) :** Pas de modèle imposé à l'orchestrateur. Tâches simples/mono-couche $\rightarrow$ `Plan → Execute` natif autorisé ; features multi-couches, Studio Duel UI ou audit `san-qa-auditor` $\rightarrow$ **AGY** `swarm(action: "add", model: "<agy.executor>")` ou **OpenCode V2.3** `san_swarm(action: "dispatch")` (ou `subagent` via `.agents/models.json`). `invoke_subagent(Model: "inherit")` évité sous AGY.
-2. **Respect des Règles & Alignement :** Honorer `.agents/rules/*.md` ainsi que le contrat open-source en section 0 ci-dessus. Cadrer les choix structurants (`ask_question`/`question`) et capturer les URLs UI (`export_png.mjs --url`) avant toute roadmap ou refonte UI.
-3. **Doute Contradictoire & Contract-First :** Pre-Mortem (`san-architect`), contrats OpenAPI/Zod gelés sur chantiers multi-couches, duel UI + audit DOM/PNG (`san-qa-auditor`).
-4. **Preuve par le Code :** Zéro `- [x]` sans test réel exécuté (`exit 0`), zéro *testing theater*.
-5. **Compaction 120k (Zéro Cache) :** Contexte allégé avec compaction automatique à 120k tokens (`/compact`).
+1. **Adaptive Dual-Harness Orchestration:** No fixed model imposed on the coordinator. Simple/single-layer tasks may use native `Plan -> Execute`; multi-layer features, UI Duels, or `san-qa-auditor` audits delegate via **AGY** `swarm(action: "add", model: "<agy.executor>")` or **OpenCode** `san_swarm(action: "dispatch")`. Avoid `invoke_subagent(Model: "inherit")` where worker models are configured.
+2. **Rules & Alignment:** Follow `.agents/rules/*.md` alongside the public open-source contract in Section 0 above. Align structural choices (`ask_question`) and capture UI baselines before starting roadmaps or UI refactors.
+3. **Skeptical Architecture & Contract-First:** Run Pre-Mortem (`san-architect`), freeze OpenAPI/Zod schemas before multi-layer coding, and verify UI changes with live DOM/PNG audits (`san-qa-auditor`).
+4. **Proof Before Checkmarks:** Never mark `- [x]` without real test execution (`exit 0`); zero testing theater.
+5. **120k Context Discipline:** Keep context lean and compact around 120k tokens (`/compact`).
 
-### 2. Table de Routage d'Intention
+### 2. Intent Routing Table
 
-| Intention Détectée | Skill `san_*` | Worker Dual-Harness | Action Clé |
+| Detected Intent | Skill (`san_*`) | Dual-Harness Worker | Primary Action |
 | :--- | :--- | :--- | :--- |
-| *Idéation, cadrage, scoring* | `san_brainstorming` | `san-researcher` | `ask_question` + 2 approches |
-| *Roadmap, phases, découpage* | `san_planner` | `san-architect` / `san-researcher` | Alignement, Pre-Mortem, Contract-First |
-| *UI/UX, maquette, CSS, tokens* | `san_designer` | `san-designer-worker` / `san-qa-auditor` | `--url`, Studio Duel, 5 états, PNG |
-| *Feature, delivery, dev full-stack* | `san_executer` | `san-coder-back` / `san-coder-front` | Plan→Execute ou `swarm`/`san_swarm`, tests |
-| *QA, sécurité, audit, tests* | `san_qa_security_expert` | `san-qa-auditor` | OWASP, Fitness, audit DOM |
-| *Docker, CI/CD, déploiement* | `san_devops_expert` | `san-ops-devops` | Rollback < 30s, backup testé |
-| *Store, ASO, RGPD, légal* | `san_store_legal_expert` | `san-growth-legal` | Conformité code réel |
-| *Growth, SEO, acquisition* | `san_growth_expert` | `san-growth-legal` | SEO technique, KPIs |
+| *Ideation, scoping, scoring* | `san_brainstorming` | `san-researcher` | `ask_question` + 2-approach trade-off |
+| *Roadmaps, phases, breakdown* | `san_planner` | `san-architect` / `san-researcher` | Alignment, Pre-Mortem, Contract-First |
+| *UI/UX, tokens, visual design* | `san_designer` | `san-designer-worker` / `san-qa-auditor` | `--url`, UI Duel, 5 states, PNG |
+| *Full-stack feature delivery* | `san_executer` | `san-coder-back` / `san-coder-front` | Plan->Execute or `swarm`, real tests |
+| *QA, OWASP security, audit* | `san_qa_security_expert` | `san-qa-auditor` | OWASP, Fitness, live DOM/PNG check |
+| *Docker, CI/CD, ops* | `san_devops_expert` | `san-ops-devops` | Rollback < 30s, verified backups |
+| *Store compliance, GDPR, legal* | `san_store_legal_expert` | `san-growth-legal` | Policy alignment against real code |
+| *Growth, SEO, acquisition* | `san_growth_expert` | `san-growth-legal` | Technical SEO, metrics |
 
-### 3. Règles Natives (`.agents/rules/`) & Skills
+### 3. Native Rules (`.agents/rules/`) & Skills
 `PROJECT.md` (`always_on`), `PRODUCT.md` (`model_decision`), `BRAND.md`, `API.md`, `LOGO.md` (`glob`).
 
-* **san_backend_expert** — API, transactions DB et idempotence.
-* **san_brainstorming** — Idéation produit et scoring matriciel.
-* **san_copywriter** — Rédaction UX et micro-copies 5 états.
-* **san_design_tokens** — Tokens BRAND vers CSS, Tailwind et TS.
-* **san_designer** — Design UI 100% code et canvas stores.
-* **san_devops_expert** — Docker, CI/CD, Nginx et backups testés.
-* **san_doc_keeper** — SemVer, CHANGELOG et intégrité doc.
-* **san_executer** — Delivery full-stack et Quality Gate.
-* **san_exporter** — Capture Playwright et export PNG/PDF.
-* **san_growth_expert** — SEO local, acquisition et tracking.
-* **san_init** — Cadrage initial, règles et isolation Git.
-* **san_planner** — Découpage cartésien et gouvernance roadmaps.
-* **san_qa_security_expert** — Audit OWASP, tests E2E et validation.
-* **san_searcher** — Documentation officielle et Context Shielding.
-* **san_store_legal_expert** — Conformité stores App/Play et RGPD.
-* **san_subagent_manager** — Calibrage des sous-agents hermétiques.
-* **san_ux_ui_expert** — Composants front/mobile, 5 états et 60 fps.
+* **san_backend_expert** — API contracts, ACID DB transactions, idempotency.
+* **san_brainstorming** — Product ideation and weighted scoring.
+* **san_copywriter** — UX microcopy across all 5 UI states.
+* **san_design_tokens** — Compile brand tokens to CSS, Tailwind, and TS.
+* **san_designer** — Code-first UI design and store screenshots.
+* **san_devops_expert** — Docker multi-stage, CI/CD, Nginx, tested backups.
+* **san_doc_keeper** — SemVer, CHANGELOG, and documentation sync.
+* **san_executer** — Full-stack delivery and deterministic quality gates.
+* **san_exporter** — Playwright visual captures and PNG/PDF exports.
+* **san_growth_expert** — Technical SEO, acquisition, and analytics events.
+* **san_init** — Project bootstrap, rules, and Git hygiene.
+* **san_planner** — Structured roadmaps and phase governance.
+* **san_qa_security_expert** — OWASP security review, E2E, verification.
+* **san_searcher** — Official documentation lookup with Context Shielding.
+* **san_store_legal_expert** — App Store / Google Play & GDPR compliance.
+* **san_subagent_manager** — Least-privilege subagent design.
+* **san_ux_ui_expert** — Web/mobile UI components, 5 states, 60 fps motion.

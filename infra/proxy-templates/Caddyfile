@@ -1,0 +1,32 @@
+# Caddy v2 Reverse Proxy Configuration for SAN WhatsApp Gateway.
+# Replace wa.example.com and 127.0.0.1:3000 with your domain and PROXY_BIND_PORT.
+
+wa.example.com {
+  encode zstd gzip
+
+  # Never expose internal WAHA webhook receiver publicly
+  @internal path /internal/*
+  respond @internal 403
+
+  # SSE streams (disable buffering/compression flush delays)
+  @sse path /api/v1/pairing/stream /api/v1/events/stream
+  handle @sse {
+    header Referrer-Policy "no-referrer"
+    header Cache-Control "no-store, no-cache, must-revalidate"
+    reverse_proxy 127.0.0.1:3000 {
+      flush_interval -1
+    }
+  }
+
+  # Ephemeral QR pairing route
+  @pair path /pair* /api/v1/pairing/*
+  handle @pair {
+    header Referrer-Policy "no-referrer"
+    header Cache-Control "no-store, no-cache, must-revalidate"
+    reverse_proxy 127.0.0.1:3000
+  }
+
+  handle {
+    reverse_proxy 127.0.0.1:3000
+  }
+}

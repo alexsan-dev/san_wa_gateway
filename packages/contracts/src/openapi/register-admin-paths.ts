@@ -35,7 +35,7 @@ import { z } from '../zod.js';
 
 const idParams = z.object({ id: z.string().uuid() });
 const errResp = {
-  description: 'Erreur normalisée',
+  description: 'Canonical error response',
   content: { 'application/json': { schema: ErrorEnvelopeSchema } },
 };
 
@@ -49,7 +49,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { body: { content: { 'application/json': { schema: LoginRequestSchema } } } },
     responses: {
       200: {
-        description: 'Session admin créée (cookie HttpOnly)',
+        description: 'Admin session created (HttpOnly cookie)',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(LoginResponseDataSchema) } },
       },
       401: errResp,
@@ -63,7 +63,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     security: adminSec,
     responses: {
       200: {
-        description: 'Session révoquée',
+        description: 'Session revoked',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(LogoutResponseDataSchema) } },
       },
     },
@@ -76,7 +76,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     security: adminSec,
     responses: {
       200: {
-        description: 'Admin authentifié',
+        description: 'Authenticated administrator profile',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(AdminUserDtoSchema) } },
       },
       401: errResp,
@@ -91,7 +91,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { query: PaginationQuerySchema },
     responses: {
       200: {
-        description: 'Liste paginée des applications',
+        description: 'Paginated list of applications',
         content: { 'application/json': { schema: createPaginatedEnvelopeSchema(AppDtoSchema) } },
       },
     },
@@ -105,7 +105,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { body: { content: { 'application/json': { schema: CreateAppRequestSchema } } } },
     responses: {
       201: {
-        description: 'Application créée',
+        description: 'Application created',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(AppDtoSchema) } },
       },
       422: errResp,
@@ -120,7 +120,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { params: idParams },
     responses: {
       200: {
-        description: 'Détail application',
+        description: 'Application details',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(AppDtoSchema) } },
       },
       404: errResp,
@@ -135,7 +135,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { params: idParams, body: { content: { 'application/json': { schema: UpdateAppRequestSchema } } } },
     responses: {
       200: {
-        description: 'Application mise à jour',
+        description: 'Application updated',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(AppDtoSchema) } },
       },
     },
@@ -149,7 +149,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { params: idParams, body: { content: { 'application/json': { schema: CreateApiKeyRequestSchema } } } },
     responses: {
       201: {
-        description: 'Clé API générée (affichée une seule fois)',
+        description: 'API key generated (displayed once)',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(CreateApiKeyResponseDataSchema) } },
       },
     },
@@ -163,7 +163,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { params: z.object({ id: z.string().uuid(), keyId: z.string().uuid() }) },
     responses: {
       200: {
-        description: 'Clé API révoquée',
+        description: 'API key revoked',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(RevokeApiKeyResponseDataSchema) } },
       },
     },
@@ -180,7 +180,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     },
     responses: {
       200: {
-        description: 'Quota configuré',
+        description: 'Quota updated',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(QuotaDtoSchema) } },
       },
     },
@@ -194,7 +194,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { query: PaginationQuerySchema },
     responses: {
       200: {
-        description: 'Sessions WhatsApp',
+        description: 'WhatsApp sessions list',
         content: { 'application/json': { schema: createPaginatedEnvelopeSchema(WaSessionDtoSchema) } },
       },
     },
@@ -208,7 +208,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { body: { content: { 'application/json': { schema: CreateSessionRequestSchema } } } },
     responses: {
       201: {
-        description: 'Session créée',
+        description: 'WhatsApp session created',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(WaSessionDtoSchema) } },
       },
     },
@@ -222,7 +222,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { params: idParams },
     responses: {
       200: {
-        description: 'Détail session',
+        description: 'WhatsApp session details',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(WaSessionDtoSchema) } },
       },
     },
@@ -236,7 +236,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { params: idParams, body: { content: { 'application/json': { schema: UpdateSessionRequestSchema } } } },
     responses: {
       200: {
-        description: 'Session modifiée',
+        description: 'WhatsApp session updated',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(WaSessionDtoSchema) } },
       },
     },
@@ -250,7 +250,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { params: idParams },
     responses: {
       201: {
-        description: 'Lien QR signé éphémère généré (ttl 180s)',
+        description: 'Ephemeral signed QR pairing link generated (180s TTL)',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(CreatePairingLinkResponseDataSchema) } },
       },
       503: errResp,
@@ -264,7 +264,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     request: { body: { content: { 'application/json': { schema: ClaimPairingRequestSchema } } } },
     responses: {
       200: {
-        description: 'Verrou mono-spectateur acquis (cookie HttpOnly; SameSite=Strict)',
+        description: 'Single-viewer lock acquired (HttpOnly; SameSite=Strict cookie)',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(ClaimPairingResponseDataSchema) } },
       },
       409: errResp,
@@ -278,7 +278,7 @@ export function registerAdminPaths(registry: OpenAPIRegistry): void {
     tags: ['Pairing'],
     security: [{ pairingCookie: [] }],
     responses: {
-      200: { description: 'Flux SSE QR temps réel (Cache-Control: no-store)' },
+      200: { description: 'Real-time QR SSE stream (Cache-Control: no-store)' },
       401: errResp,
     },
   });

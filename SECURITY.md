@@ -1,40 +1,37 @@
-# Politique de Sécurité (`SECURITY.md`)
+# Security Policy (`SECURITY.md`)
 
-## 1. Signalement Responsable d'une Vulnérabilité
+## 1. Responsible Vulnerability Disclosure
 
-Si vous découvrez une faille de sécurité dans **SAN WhatsApp Gateway**, **n'ouvrez pas d'issue GitHub publique**.
+If you discover a security vulnerability in **SAN WhatsApp Gateway**, **do not open a public GitHub issue**.
 
-Utilisez de préférence un signalement privé via **GitHub Security Advisories** sur ce dépôt :
+Please submit a private report via **GitHub Security Advisories**:
 - `https://github.com/alexsan-dev/san_whatsapp_api/security/advisories/new`
 
-Merci d'inclure autant d'informations que possible pour reproduire le problème de manière fiable :
-- Version ou commit concerné (`git rev-parse HEAD`).
-- Endpoint HTTP, worker ou composant Dashboard impacté.
-- Scénario de reproduction étape par étape et preuve de concept minimale.
-- Évaluation de l'impact potentiel (fuite de secret, contournement BOLA/IDOR, SSRF, XSS, etc.).
+Include as much actionable detail as possible:
+- Affected version or commit SHA (`git rev-parse HEAD`).
+- Impacted HTTP endpoint, worker, CLI command, or Dashboard route.
+- Minimal reproduction steps or proof-of-concept request.
+- Potential security impact (secret exposure, BOLA/IDOR bypass, SSRF, XSS, privilege escalation, etc.).
 
 ---
 
-## 2. Garanties de Sécurité Implémentées dans le Projet
+## 2. Built-In Security Controls
 
-- **Authentification Administrateur :** mots de passe hachés avec `Argon2id`, sessions par cookies `HttpOnly`, limitation de débit dédiée sur `POST /api/v1/auth/login` (`10/min` hors tests) et `POST /api/v1/pairing/claim` (`15/min`).
-- **Clés API & Isolation Multi-Apps (Anti-BOLA/IDOR) :** clés `san_live_*` hachées en `SHA-256` côté base, cache Redis `apikey:v1:*` invalidé immédiatement à la révocation/suspension, cloisonnement strict par `app_id` et quotas indépendants `(app_id, session_id)`.
-- **Canal d'Appairage QR Isolé (`/pair#t=...`) :** jeton transmis uniquement dans le fragment d'URL `#t=` (jamais envoyé au serveur lors du `GET`), purge immédiate via `history.replaceState`, en-têtes `Referrer-Policy: no-referrer` et `Cache-Control: no-store`, verrou Redis `SET NX` mono-spectateur (`409` au deuxième onglet), cookie `HttpOnly; SameSite=Strict` et révocation atomique à l'ouverture de session.
-- **Isolation Réseau & Webhooks Signés :** routes `/internal/*` bloquées côté reverse-proxy public (`HTTP 403`) et filtrées par IP privée, signature HMAC vérifiée en temps constant (`SHA-256` et `SHA-512` côté WAHA), chiffrement `AES-256-GCM` des secrets applicatifs et redaction Pino des champs sensibles.
+- **Administrator Authentication & RFC 6238 TOTP 2FA:** Passwords hashed with `Argon2id`; sessions stored via `HttpOnly` cookies (never exposed in JSON responses) with tracked IP, User-Agent, and `lastSeenAt`, plus individual session revocation. Admins can enforce RFC 6238 6-digit TOTP 2FA encrypted at rest with `AES-256-GCM`, protected against replay via Redis `SET ... NX EX 90`, alongside 8 SHA-256-hashed one-time recovery codes consumed atomically inside SQL `FOR UPDATE` transactions. Password rotation updates `passwordChangedAt` and revokes other active sessions when `revokeOtherSessions` is enabled (preserving only the caller's active session), while break-glass `sudo san-wa reset-password` revokes all active sessions.
+- **Login Brute-Force & Account-Enumeration Protection:** Dedicated rate limits on `POST /api/v1/auth/login` (`10/min` outside test environments) and `POST /api/v1/pairing/claim` (`15/min`). `TOTP_REQUIRED` challenges are issued only **after** verifying both email and `Argon2id` password hash.
+- **API Keys & Multi-App Isolation (Anti-BOLA/IDOR):** Client keys (`san_live_*`) are SHA-256 hashed in PostgreSQL, cached in Redis (`apikey:v1:*`) with immediate invalidation on revocation/suspension, and strictly scoped by `(app_id, session_id)`.
+- **Isolated QR Pairing Channel (`/pair#t=...`):** Pairing tokens live solely inside the URL `#t=` fragment (never transmitted in HTTP `GET` logs or server queries), cleared via `history.replaceState`, served with `Referrer-Policy: no-referrer` and `Cache-Control: no-store`, guarded by single-viewer Redis `SET NX` locks (`409` on concurrent viewers), and invalidated on session connection.
+- **Network Isolation, Signed Webhooks & Redaction:** `/internal/*` routes return `HTTP 403` at all public reverse proxies and restrict direct calls to private loopback/RFC1918 networks. Webhook payloads verify HMAC (`SHA-256` / `SHA-512`) in constant time (`timingSafeEqual`), and Pino redacts secrets, passwords, and TOTP/recovery codes from logs.
 
 ---
 
-## 3. Checklist de Durcissement Self-Hosting en Production
+## 3. Production Self-Hosting Hardening Checklist
 
-Avant d'exposer une instance en production :
+Before exposing a production instance to the Internet:
 
-1. **Générez tous les secrets aléatoirement** dans un fichier hors dépôt (ex. `<APP_DIR>/shared/.env`, permissions `chmod 600`). Le provisionneur `./infra/scripts/provision-vps.sh` le fait automatiquement à la première installation :
-   - `POSTGRES_PASSWORD` (aléatoire fort),
-   - `ENCRYPTION_KEY` (`openssl rand -hex 32` — 64 caractères hexadécimaux),
-   - `WAHA_API_KEY` et `WAHA_WEBHOOK_SECRET` (`openssl rand -hex 24`),
-   - `ADMIN_SEED_EMAIL` et `ADMIN_SEED_PASSWORD` (modifiés dès la première connexion).
-2. **Restreignez les privilèges du wrapper :** `/usr/local/sbin/san-wa-deploy` doit rester `root:root 0750`, `/etc/san-wa/gateway.conf` `root:root 0640`, et le compte de déploiement ne doit avoir qu'un sudoers `NOPASSWD` limité à ce wrapper. Réinstallez-le depuis le dépôt via `provision-vps.sh`, jamais par copie manuelle non versionnée.
-3. **Conservez les bases hors réseau public :** `postgres` et `redis` restent sur le réseau Docker `internal` uniquement ; le conteneur `proxy` est lié sur `127.0.0.1:3000` uniquement.
-4. **Terminez TLS devant le proxy** (Nginx, Caddy, Traefik) avec HTTPS obligatoire, `proxy_buffering off` sur les flux SSE et `return 403` sur `/internal/`.
-5. **Ne rendez jamais WAHA public :** gardez `WAHA_DASHBOARD_ENABLED=false`, `WHATSAPP_SWAGGER_ENABLED=false`, `WAHA_PRINT_QR=false` et aucun port publié sur l'hôte pour `waha`.
-6. **Activez les sauvegardes PostgreSQL automatisées** (`pg_dump -Fc`, permissions `600`) et testez régulièrement leur restauration dans un conteneur éphémère. Le wrapper installe le cron `03:15` UTC et génère un checksum `.sha256`.
+1. **Rotate Initial Admin Password & Enable 2FA Immediately:** Log into `/settings` right after running `sudo ./install.sh`, update your temporary password (`ADMIN_SEED_PASSWORD`), and enroll TOTP 2FA (storing the 8 recovery codes offline). For break-glass lockout recovery on the server host, use `sudo san-wa reset-password --disable-2fa`.
+2. **Keep All Secrets Outside Git (`chmod 600`):** `<APP_DIR>/shared/.env` is generated automatically by `./install.sh` with strong random `POSTGRES_PASSWORD`, `ENCRYPTION_KEY` (`64` hex chars), `WAHA_API_KEY`, and `WAHA_WEBHOOK_SECRET`. Never copy `.env.example` secrets into production.
+3. **Restrict Root CLI Privileges:** `/usr/local/sbin/san-wa` must stay `root:root 0750`, `/etc/san-wa/san-wa.conf` `root:root 0640`, and `/etc/sudoers.d/san-wa` `0440`. Never hand-edit host wrappers outside the repository.
+4. **Isolate Databases & WAHA on Private Networks:** Keep bundled `postgres`, `redis`, and `waha` on the internal Docker network with `WAHA_DASHBOARD_ENABLED=false` and `WHATSAPP_SWAGGER_ENABLED=false`. When using external PostgreSQL/Redis, enforce TLS (`?sslmode=require` / `rediss://`) and firewall source-IP allowlists.
+5. **Enforce TLS & Proxy Rules:** Terminate HTTPS at Nginx/Caddy/Traefik/CloudPanel using [`./infra/proxy-templates/`](./infra/proxy-templates/), blocking `/internal/` with `403` and disabling buffering on SSE endpoints.
+6. **Verify Daily Backups:** Cron runs `sudo san-wa backup` daily (`03:15 UTC`). Test restores periodically on ephemeral containers per [docs/RUNBOOKS.md](./docs/RUNBOOKS.md).

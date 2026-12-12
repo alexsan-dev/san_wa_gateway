@@ -66,7 +66,7 @@ export function parseWithSchema<T extends z.ZodTypeAny>(schema: T, input: unknow
   if (!res.success) {
     throw new AppError(
       'VALIDATION_FAILED',
-      'Les données soumises comportent des erreurs de validation.',
+      'Submitted payload contains validation errors.',
       formatZodDetails(res.error)
     );
   }

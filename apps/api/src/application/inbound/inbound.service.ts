@@ -35,7 +35,7 @@ export class InboundService {
     readonly requestId: string;
   }): Promise<{ readonly received: true; readonly deduplicated: boolean }> {
     if (!isPrivateOrLoopbackIp(params.sourceIp)) {
-      throw new AppError('FORBIDDEN', 'Accès webhook interne restreint au réseau privé.');
+      throw new AppError('FORBIDDEN', 'Internal webhook access is restricted to private networks.');
     }
 
     let event;
@@ -45,7 +45,7 @@ export class InboundService {
       if (err instanceof ProviderRequestError && err.code === 'INVALID_WEBHOOK_SIGNATURE') {
         throw new AppError('INVALID_WEBHOOK_SIGNATURE', err.message);
       }
-      throw new AppError('VALIDATION_FAILED', 'Payload webhook WAHA invalide.');
+      throw new AppError('VALIDATION_FAILED', 'Invalid WAHA webhook payload.');
     }
 
     const sessRows = await this.db
@@ -55,7 +55,7 @@ export class InboundService {
       .limit(1);
     const session = sessRows[0];
     if (!session) {
-      throw new AppError('RESOURCE_NOT_FOUND', `Session provider inconnue: ${event.sessionName}`);
+      throw new AppError('RESOURCE_NOT_FOUND', `Unknown provider session: ${event.sessionName}`);
     }
 
     if (event.kind === 'session.status') {

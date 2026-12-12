@@ -187,16 +187,16 @@ export class SendMessageService {
     now: Date
   ): Promise<never> {
     if (!row?.session_status) {
-      throw new AppError('RESOURCE_NOT_FOUND', 'Session WhatsApp introuvable.');
+      throw new AppError('RESOURCE_NOT_FOUND', 'WhatsApp session not found.');
     }
     if (
       row.session_status === 'timelock_463' ||
       (row.session_timelock_until && new Date(String(row.session_timelock_until)).getTime() > now.getTime())
     ) {
-      throw new AppError('SESSION_TIMELOCK_463', 'Envoi suspendu : session sous timelock WhatsApp 463.');
+      throw new AppError('SESSION_TIMELOCK_463', 'Sending suspended: session is under WhatsApp 463 timelock.');
     }
     if (row.session_status !== 'active') {
-      throw new AppError('SESSION_DISCONNECTED', `Session non active (statut: ${row.session_status}).`);
+      throw new AppError('SESSION_DISCONNECTED', `Session is not active (status: ${row.session_status}).`);
     }
 
     const existingQuota = await this.db
@@ -205,9 +205,9 @@ export class SendMessageService {
       .where(and(eq(schema.appSessionQuotas.appId, appId), eq(schema.appSessionQuotas.sessionId, sessionId)))
       .limit(1);
     if (!existingQuota[0]) {
-      throw new AppError('FORBIDDEN', 'Session non autorisée pour cette application.');
+      throw new AppError('FORBIDDEN', 'Session is not authorized for this application.');
     }
-    throw new AppError('QUOTA_EXCEEDED', 'Quota journalier ou mensuel atteint pour cette session.');
+    throw new AppError('QUOTA_EXCEEDED', 'Daily or monthly quota reached for this session.');
   }
 
   async getMessageForApp(messageId: string, appId: string): Promise<MessageDto> {
@@ -218,7 +218,7 @@ export class SendMessageService {
       .limit(1);
     const found = rows[0];
     if (!found) {
-      throw new AppError('RESOURCE_NOT_FOUND', 'Message introuvable pour cette application.');
+      throw new AppError('RESOURCE_NOT_FOUND', 'Message not found for this application.');
     }
     return toMessageDto(found);
   }

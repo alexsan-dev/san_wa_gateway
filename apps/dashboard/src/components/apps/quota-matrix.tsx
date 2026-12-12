@@ -8,6 +8,7 @@ import {
   type WaSessionDto,
 } from '@san/contracts';
 import { useState, type FormEvent } from 'react';
+import { useI18n } from '../../i18n/i18n-context';
 import { apiMutateSuccess } from '../../lib/api-client';
 
 export function QuotaMatrix({
@@ -23,6 +24,7 @@ export function QuotaMatrix({
   readonly onSaved: () => Promise<void>;
   readonly onError: (err: Error) => void;
 }) {
+  const { t } = useI18n();
   const [appId, setAppId] = useState<string>(apps[0]?.id ?? '');
   const [sessionId, setSessionId] = useState<string>(sessions[0]?.id ?? '');
   const [dailyLimit, setDailyLimit] = useState<string>('50');
@@ -41,7 +43,7 @@ export function QuotaMatrix({
       perMinuteLimit: Number(perMinuteLimit),
     });
     if (!parsed.success) {
-      onError(new Error(parsed.error.issues[0]?.message ?? 'Valeurs quota invalides'));
+      onError(new Error(parsed.error.issues[0]?.message ?? t.apps.quotaMatrix.invalidError));
       return;
     }
     try {
@@ -59,11 +61,11 @@ export function QuotaMatrix({
 
   return (
     <section className="space-y-4 rounded-md border border-border bg-surface p-4">
-      <h2 className="text-sm font-bold text-on-surface">Matrice Quotas (Application × Session)</h2>
+      <h2 className="text-sm font-bold text-on-surface">{t.apps.quotaMatrix.title}</h2>
 
       <form onSubmit={(e) => void handleSave(e)} className="grid gap-3 md:grid-cols-6">
         <select
-          aria-label="Application cible"
+          aria-label={t.apps.quotaMatrix.appAria}
           value={selectedApp}
           onChange={(e) => setAppId(e.target.value)}
           className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 text-xs text-on-surface"
@@ -74,7 +76,7 @@ export function QuotaMatrix({
         </select>
 
         <select
-          aria-label="Session WhatsApp cible"
+          aria-label={t.apps.quotaMatrix.sessionAria}
           value={selectedSession}
           onChange={(e) => setSessionId(e.target.value)}
           className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 text-xs text-on-surface"
@@ -87,30 +89,30 @@ export function QuotaMatrix({
         <input
           type="number"
           min={0}
-          aria-label="Limite journalière"
+          aria-label={t.apps.quotaMatrix.dailyAria}
           value={dailyLimit}
           onChange={(e) => setDailyLimit(e.target.value)}
-          placeholder="Jour"
+          placeholder={t.apps.quotaMatrix.dailyPlaceholder}
           className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 font-mono text-xs tabular-nums text-on-surface"
         />
 
         <input
           type="number"
           min={0}
-          aria-label="Limite mensuelle"
+          aria-label={t.apps.quotaMatrix.monthlyAria}
           value={monthlyLimit}
           onChange={(e) => setMonthlyLimit(e.target.value)}
-          placeholder="Mois"
+          placeholder={t.apps.quotaMatrix.monthlyPlaceholder}
           className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 font-mono text-xs tabular-nums text-on-surface"
         />
 
         <input
           type="number"
           min={1}
-          aria-label="Limite par minute"
+          aria-label={t.apps.quotaMatrix.perMinuteAria}
           value={perMinuteLimit}
           onChange={(e) => setPerMinuteLimit(e.target.value)}
-          placeholder="/min"
+          placeholder={t.apps.quotaMatrix.perMinutePlaceholder}
           className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 font-mono text-xs tabular-nums text-on-surface"
         />
 
@@ -119,7 +121,7 @@ export function QuotaMatrix({
           disabled={!selectedApp || !selectedSession}
           className="inline-flex min-h-12 items-center justify-center rounded-sm bg-primary px-4 text-xs font-bold text-on-primary disabled:opacity-50"
         >
-          Appliquer Quota
+          {t.apps.quotaMatrix.submit}
         </button>
       </form>
 
@@ -127,11 +129,11 @@ export function QuotaMatrix({
         <table className="w-full text-left text-xs">
           <thead>
             <tr className="border-b border-border text-on-surface-muted">
-              <th className="py-2 pr-3 font-medium">App</th>
-              <th className="py-2 pr-3 font-medium">Session</th>
-              <th className="py-2 pr-3 font-medium">Jour</th>
-              <th className="py-2 pr-3 font-medium">Mois</th>
-              <th className="py-2 font-medium">Débit / min</th>
+              <th className="py-2 pr-3 font-medium">{t.apps.quotaMatrix.colApp}</th>
+              <th className="py-2 pr-3 font-medium">{t.apps.quotaMatrix.colSession}</th>
+              <th className="py-2 pr-3 font-medium">{t.apps.quotaMatrix.colDay}</th>
+              <th className="py-2 pr-3 font-medium">{t.apps.quotaMatrix.colMonth}</th>
+              <th className="py-2 font-medium">{t.apps.quotaMatrix.colRate}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/60">

@@ -3,17 +3,23 @@
 import {
   LiveEventDtoSchema,
   MetricsSummaryDtoSchema,
+  SystemInfoDtoSchema,
   type LiveEventDto,
   type MetricsSummaryDto,
+  type SystemInfoDto,
 } from '@san/contracts';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { useI18n } from '../../i18n/i18n-context';
 import { apiGetSuccess, getApiBaseUrl } from '../../lib/api-client';
 import { useSwrQuery } from '../../lib/use-swr-query';
 import { DashboardShell } from '../layout/dashboard-shell';
 import { ColdSkeletonRows, EmptyStateView, ErrorBanner, StatusBadge } from '../ui/state-views';
+import { OverviewKpis } from './overview-kpis';
+import { SetupHelperCard } from './setup-helper-card';
 
 export function OverviewClient() {
+  const { t, formatTime } = useI18n();
   const [liveEvents, setLiveEvents] = useState<LiveEventDto[]>([]);
   const [sseConnected, setSseConnected] = useState<boolean>(false);
   const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -21,6 +27,9 @@ export function OverviewClient() {
 
   const metricsQuery = useSwrQuery<MetricsSummaryDto>('metrics:summary', (signal) =>
     apiGetSuccess('/api/v1/metrics/summary', MetricsSummaryDtoSchema, signal)
+  );
+  const infoQuery = useSwrQuery<SystemInfoDto>('system:info:helper', (signal) =>
+    apiGetSuccess('/api/v1/system/info', SystemInfoDtoSchema, signal)
   );
 
   useEffect(() => {
@@ -51,8 +60,8 @@ export function OverviewClient() {
 
   return (
     <DashboardShell
-      title="Supervision Temps Réel"
-      subtitle="Santé GOWS multi-sessions, quotas Anti-Ban et flux SSE."
+      title={t.overview.title}
+      subtitle={t.overview.subtitle}
       isRevalidating={metricsQuery.isRevalidating}
       isOffline={metricsQuery.isOffline}
       lastSyncedAt={metricsQuery.lastSyncedAt}
@@ -60,99 +69,83 @@ export function OverviewClient() {
         <div className="flex items-center gap-2">
           <StatusBadge
             status={sseConnected ? 'active' : 'paused'}
-            label={sseConnected ? 'SSE En direct' : 'SSE Reconnexion'}
+            label={sseConnected ? t.overview.sseLive : t.overview.sseReconnecting}
           />
           <Link
             href="/sessions"
             className="inline-flex min-h-12 items-center rounded-sm bg-primary px-4 text-xs font-bold text-on-primary hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
           >
-            + Lien QR
+            {t.overview.newQrLink}
           </Link>
         </div>
       }
     >
-      <ErrorBanner error={metricsQuery.error} onRetry={() => void metricsQuery.refetch()} />
+      <ErrorBanner
+        error={metricsQuery.error}
+        onRetry={() => {
+          void metricsQuery.refetch();
+          void infoQuery.refetch();
+        }}
+      />
 
       {m && m.timelockedSessionsCount > 0 ? (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-error/60 bg-error/10 p-4">
           <p className="text-xs font-semibold text-on-surface tabular-nums">
-            Circuit Breaker actif : {m.timelockedSessionsCount} session(s) en Timelock 463 (re-pairing bloqué).
+            {t.overview.timelockBannerPrefix} {m.timelockedSessionsCount} {t.overview.timelockBannerSuffix}
           </p>
           <Link
             href="/sessions"
             className="inline-flex min-h-12 items-center rounded-sm border border-error/60 bg-surface px-3 text-xs font-semibold text-on-surface"
           >
-            Inspecter sessions
+            {t.overview.inspectSessions}
           </Link>
         </div>
       ) : null}
 
-      {metricsQuery.isColdLoading ? (
+      {metricsQuery.isColdLoading || infoQuery.isColdLoading ? (
         <ColdSkeletonRows rows={4} />
       ) : m ? (
         <>
-          <section aria-label="Indicateurs clés 24h" className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border md:grid-cols-4">
-            <div className="bg-surface p-4">
-              <p className="text-xs text-on-surface-muted">Messages sortants 24h</p>
-              <p className="mt-1 font-mono text-2xl font-bold text-on-surface tabular-nums">
-                {m.messagesOutbound24h}
-              </p>
-            </div>
-            <div className="bg-surface p-4">
-              <p className="text-xs text-on-surface-muted">Messages entrants 24h</p>
-              <p className="mt-1 font-mono text-2xl font-bold text-accent tabular-nums">
-                {m.messagesInbound24h}
-              </p>
-            </div>
-            <div className="bg-surface p-4">
-              <p className="text-xs text-on-surface-muted">Sessions actives</p>
-              <p className="mt-1 font-mono text-2xl font-bold text-success tabular-nums">
-                {m.activeSessionsCount} / {m.perSession.length}
-              </p>
-            </div>
-            <div className="bg-surface p-4">
-              <p className="text-xs text-on-surface-muted">Webhooks en DLQ</p>
-              <p className="mt-1 font-mono text-2xl font-bold text-error tabular-nums">{m.dlqCount}</p>
-            </div>
-          </section>
+          <SetupHelperCard info={infoQuery.data ?? null} />
+          <OverviewKpis metrics={m} />
 
           <section className="grid gap-6 lg:grid-cols-5">
             <div className="space-y-3 rounded-md border border-border bg-surface p-4 lg:col-span-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-on-surface">Santé des Sessions WhatsApp</h2>
+                <h2 className="text-sm font-bold text-on-surface">{t.overview.sessionsHealthTitle}</h2>
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="search"
-                    aria-label="Filtrer par nom de session"
+                    aria-label={t.overview.filterNameAria}
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Rechercher…"
+                    placeholder={t.overview.filterPlaceholder}
                     className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 text-xs text-on-surface"
                   />
                   <select
-                    aria-label="Filtrer par statut"
+                    aria-label={t.overview.filterStatusAria}
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value)}
                     className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 text-xs text-on-surface"
                   >
-                    <option value="all">Tous statuts</option>
-                    <option value="active">Actives</option>
-                    <option value="pairing">Pairing</option>
-                    <option value="timelock_463">Timelock 463</option>
+                    <option value="all">{t.overview.allStatuses}</option>
+                    <option value="active">{t.overview.statusActive}</option>
+                    <option value="pairing">{t.overview.statusPairing}</option>
+                    <option value="timelock_463">{t.overview.statusTimelock}</option>
                   </select>
                 </div>
               </div>
 
               {filteredSessions.length === 0 ? (
                 <EmptyStateView
-                  title="Aucune session affichée"
-                  description="Créez votre première session WhatsApp GOWS pour démarrer l'envoi."
+                  title={t.overview.emptyTitle}
+                  description={t.overview.emptyDescription}
                   action={
                     <Link
                       href="/sessions"
                       className="inline-flex min-h-12 items-center rounded-sm bg-primary px-4 text-xs font-bold text-on-primary"
                     >
-                      Créer une session
+                      {t.overview.createSessionCta}
                     </Link>
                   }
                 />
@@ -161,10 +154,10 @@ export function OverviewClient() {
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-border text-on-surface-muted">
-                        <th className="py-2 pr-3 font-medium">Session</th>
-                        <th className="py-2 pr-3 font-medium">Statut</th>
-                        <th className="py-2 pr-3 font-medium">Out 24h</th>
-                        <th className="py-2 font-medium">In 24h</th>
+                        <th className="py-2 pr-3 font-medium">{t.overview.colSession}</th>
+                        <th className="py-2 pr-3 font-medium">{t.overview.colStatus}</th>
+                        <th className="py-2 pr-3 font-medium">{t.overview.colOut24h}</th>
+                        <th className="py-2 font-medium">{t.overview.colIn24h}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/60">
@@ -184,15 +177,15 @@ export function OverviewClient() {
 
             <div className="space-y-3 rounded-md border border-border bg-surface p-4 lg:col-span-2">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-on-surface">Flux Temps Réel</h2>
+                <h2 className="text-sm font-bold text-on-surface">{t.overview.liveFeedTitle}</h2>
                 <Link href="/logs" className="inline-flex min-h-12 items-center px-2 text-xs font-semibold text-accent hover:underline">
-                  Voir logs & DLQ →
+                  {t.overview.viewLogsLink}
                 </Link>
               </div>
               {liveEvents.length === 0 ? (
                 <EmptyStateView
-                  title="En attente d'événements"
-                  description="Les statuts d'envoi, messages entrants et transitions FSM apparaîtront ici en temps réel."
+                  title={t.overview.liveEmptyTitle}
+                  description={t.overview.liveEmptyDescription}
                 />
               ) : (
                 <ul className="space-y-2">
@@ -201,7 +194,7 @@ export function OverviewClient() {
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono font-semibold text-accent">{ev.type}</span>
                         <span className="font-mono text-on-surface-muted tabular-nums">
-                          {new Date(ev.timestamp).toLocaleTimeString('fr-FR')}
+                          {formatTime(ev.timestamp)}
                         </span>
                       </div>
                     </li>

@@ -1,16 +1,16 @@
-# Contribuer à SAN WhatsApp Gateway
+# Contributing to SAN WhatsApp Gateway
 
-Merci de votre intérêt pour **SAN WhatsApp Gateway**, un projet open-source sous **licence MIT**. Les contributions (correctifs, fonctionnalités, documentation, tests, traductions) sont les bienvenues.
+Thank you for your interest in **SAN WhatsApp Gateway**, an open-source project released under the **MIT License**. Bug fixes, documentation improvements, tests, and new features are always welcome.
 
 ---
 
-## 1. Prérequis Locaux
+## 1. Local Development Setup
 
 - **Node.js** `>= 22.0.0`
-- **pnpm** `10.34.9` (Corepack : `corepack enable`)
-- **Docker Compose v2** (recommandé pour PostgreSQL 16 + Redis 7 + WAHA GOWS), **ou** installations natives **PostgreSQL `16+`** et **Redis `7+`** (voir [README.md](./README.md#développement-local--quality-gates)).
+- **pnpm** `10.34.9` (enable Corepack: `corepack enable`)
+- **Docker Compose v2** (recommended for local PostgreSQL 16 + Redis 7 + WAHA GOWS), **or** native **PostgreSQL `16+`** and **Redis `7+`** (see [docs/DEVELOPMENT.md](./docs/DEVELOPMENT.md)).
 
-Installation initiale avec la stack Docker de développement :
+Quick bootstrap with the local Docker dev stack:
 
 ```bash
 docker compose -f infra/docker-compose.dev.yml up -d
@@ -24,62 +24,63 @@ pnpm --filter @san/contracts build
 
 ---
 
-## 2. Architecture & Workflow Contract-First
+## 2. Architecture & Contract-First Workflow
 
-| Package / Dossier | Rôle |
+| Package / Directory | Responsibility |
 | :--- | :--- |
-| `./packages/contracts/` | Source de vérité OpenAPI 3.1 et schémas Zod (`@san/contracts`) |
-| `./apps/api/` | API HTTP/SSE Fastify v5, workers BullMQ Anti-Ban & Outbox, Drizzle ORM |
-| `./apps/dashboard/` | Dashboard Next.js 15 (`App Router`, Tailwind CSS v4, tokens `--san-*`) |
-| `./bruno/` | Collection de tests API Bruno |
-| `./infra/` | `docker-compose.yml`, Dockerfiles, Nginx, scripts de vérification & déploiement |
-| `./e2e/` | Tests bout-en-bout Playwright |
+| `./packages/contracts/` | Single source of truth for OpenAPI 3.1 (`openapi.yaml`) and Zod schemas (`@san/contracts`) |
+| `./apps/api/` | Fastify v5 HTTP/SSE Control Plane, BullMQ Anti-Ban & Outbox workers, Drizzle ORM |
+| `./apps/dashboard/` | Next.js 15 App Router UI, Tailwind CSS v4 tokens (`--san-*`), EN/FR i18n (`src/i18n/`) |
+| `./bruno/` | Bruno API regression test suite |
+| `./infra/` | `docker-compose.yml`, `docker-compose.build.yml`, proxy templates, `vps/san-wa`, fitness/helper scripts |
+| `./e2e/` | Playwright end-to-end & DOM accessibility tests |
 
-Pour toute évolution d'endpoint ou de schéma HTTP :
+When adding or modifying an API endpoint or DTO:
 
-1. Modifiez d'abord les schémas et registres dans `./packages/contracts/src/`.
-2. Régénérez la spécification OpenAPI et recompilez les contrats :
+1. Update schemas, error codes, and path registries under `./packages/contracts/src/`.
+2. Regenerate the frozen OpenAPI spec and rebuild contracts:
    ```bash
    pnpm run contracts:generate
    pnpm --filter @san/contracts build
    ```
-3. Implémentez le code applicatif dans `./apps/api/` et/ou `./apps/dashboard/`.
+3. Implement backend logic in `./apps/api/src/` and Dashboard views + both `en/` and `fr/` dictionaries in `./apps/dashboard/src/`.
 
 ---
 
-## 3. Quality Gates Obligatoires avant PR
+## 3. Mandatory Quality Gates Before Opening a PR
 
-Toute Pull Request doit passer l'ensemble des contrôles suivants sans régression (`exit 0`) :
+All Pull Requests must pass every check with `exit 0`:
 
 ```bash
 pnpm -r build && pnpm -r lint && pnpm -r typecheck && pnpm run fitness && pnpm -r test
+bash -n install.sh infra/vps/san-wa infra/vps/san-wa-deploy infra/vps/bootstrap-vps.sh infra/scripts/*.sh
 ```
 
-En complément, lorsque vous modifiez l'API ou l'UI :
+When touching API routes or UI flows, also run:
 
 ```bash
 pnpm exec tsx infra/scripts/run-bruno-local.mjs
 pnpm exec playwright test
 ```
 
-> Les fonctions de fitness (`pnpm run fitness`) vérifient l'absence de cycles (`madge --circular`), les frontières architecturales (`dependency-cruiser`), les budgets de lignes (`<= 300` lignes côté API/contrats, `<= 220` lignes côté UI), les design tokens CSS (`./infra/scripts/audit-magic-values.sh`) et la synchronisation exacte de `./packages/contracts/openapi.yaml`.
+> `pnpm run fitness` automatically enforces zero circular dependencies (`madge --circular`), module boundaries (`dependency-cruiser`), file line budgets (`<= 300` lines API/contracts, `<= 220` lines Dashboard UI), design token compliance (`./infra/scripts/audit-magic-values.sh`), OpenAPI zero-drift, Compose profile invariants, EN/FR i18n key parity, public OSS anti-leak rules, and English-only hygiene outside `apps/dashboard/src/i18n/fr/`.
 
 ---
 
-## 4. Règles d'Hygiène Open-Source Publique
+## 4. Public Open-Source Hygiene Rules
 
-Ce dépôt est **public** et destiné à être cloné, forké et auto-hébergé librement. Respectez impérativement ces règles :
+This repository is **public** and designed to be safely forked and self-hosted worldwide:
 
-1. **Aucune infrastructure privée :** ne commitez jamais de vrai nom d'hôte VPS, adresse IP publique, nom de domaine personnel, utilisateur SSH ou serveur privé. Utilisez exclusivement des placeholders RFC 2606 (`example.com`, `wa.example.com`, `your-vps.example.com`, `<YOUR_VPS_IP>`, `<deploy-user>`).
-2. **Aucun secret ni chemin machine locale :** ne commitez jamais `.env`, `.env.deploy`, clés SSH, jetons réels, adresses e-mail personnelles ni chemins absolus (`/home/...`, `/Users/...`, `file:///...`). Utilisez des liens Markdown relatifs (`./...`).
-3. **Zéro dépendance à des outils locaux non suivis :** le code, la CI et les scripts ne doivent dépendre que de fichiers versionnés dans Git.
-4. **Données de test synthétiques uniquement :** n'utilisez que des numéros et identifiants fictifs dans les tests, fixtures et exemples.
-5. **Compatibilité de licence :** toute nouvelle dépendance runtime ajoutée au projet doit utiliser une licence permissive compatible MIT (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`).
+1. **Zero Private Infrastructure Leaks:** Never commit real VPS hostnames, IP addresses, personal domains, SSH usernames, or private mail servers. Always use RFC 2606 placeholders (`example.com`, `wa.example.com`, `your-vps.example.com`, `<YOUR_VPS_IP>`, `<deploy-user>`).
+2. **Zero Secrets or Machine-Local Paths:** Never commit `.env`, `.env.deploy`, SSH private keys, real tokens, personal emails, or OS-local absolute paths (`/Users/...`). Always use repository-relative links (`./...`).
+3. **Zero Dependency on Untracked Tooling:** Builds, tests, fitness scripts, and CI workflows must rely solely on tracked repository files.
+4. **Synthetic Fixtures Only:** Only use fictional phone numbers, emails, and secrets in tests, Bruno collections, and documentation examples.
+5. **Permissive Licenses:** Any newly added runtime dependency must use an MIT-compatible license (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`).
 
 ---
 
-## 5. Conventions de Commit & Licence
+## 5. Commit Conventions & License
 
-- Préfixes recommandés (Conventional Commits) : `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `security:`.
-- Décrivez clairement le comportement attendu, les tests exécutés et l'impact éventuel sur `./packages/contracts/openapi.yaml`.
-- En soumettant une Pull Request, vous acceptez que vos contributions soient distribuées sous la [licence MIT](./LICENSE).
+- Use Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, `security:`).
+- Describe behavioral impact, executed checks, and any OpenAPI contract updates in your PR description.
+- By submitting a Pull Request, you agree that your contributions are licensed under the [MIT License](./LICENSE).

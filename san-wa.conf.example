@@ -1,0 +1,17 @@
+# SAN WhatsApp Gateway — Host CLI Configuration Reference
+# Installed at /etc/san-wa/san-wa.conf (root:root 0640) by ./install.sh.
+# Read by /usr/local/sbin/san-wa for server lifecycle, vhost mounting, and CI/CD.
+
+SAN_WA_APP_DIR="/opt/san-wa"
+SAN_WA_DEPLOY_USER="san-wa"
+SAN_WA_DOMAIN="wa.example.com"
+SAN_WA_PROJECT_NAME="san-whatsapp-gateway"
+SAN_WA_KEEP_RELEASES="5"
+SAN_WA_BACKUP_RETENTION_DAYS="7"
+SAN_WA_HEALTH_TIMEOUT_SECONDS="180"
+SAN_WA_PROXY_PORT="3000"
+SAN_WA_PROXY_MODE="existing"
+SAN_WA_DB_MODE="bundled"
+SAN_WA_REDIS_MODE="bundled"
+SAN_WA_BUILD_MODE="ghcr"
+SAN_WA_REPO_URL="https://github.com/alexsan-dev/san_whatsapp_api.git"

@@ -1,7 +1,7 @@
 /**
- * DESIGN TOKENS IMMUABLES TYPESCRIPT (san_*)
- * SOURCE : .agents/rules/BRAND.md
- * COMPATIBILITÉ : React, Next.js, React Native / Expo
+ * IMMUTABLE TYPESCRIPT DESIGN TOKENS (san_*)
+ * SOURCE: .agents/rules/BRAND.md
+ * COMPATIBILITY: React, Next.js, React Native / Expo
  */
 
 export const tokens = {

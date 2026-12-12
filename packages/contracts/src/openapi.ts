@@ -3,6 +3,7 @@ import YAML from 'yaml';
 import { registerAdminPaths } from './openapi/register-admin-paths.js';
 import { registerOpsPaths } from './openapi/register-ops-paths.js';
 import { registerRuntimePaths } from './openapi/register-runtime-paths.js';
+import { registerSecuritySystemPaths } from './openapi/register-security-system-paths.js';
 
 export interface GeneratedOpenApiDocument {
   openapi: string;
@@ -35,6 +36,7 @@ export function buildOpenApiDocument(): GeneratedOpenApiDocument {
   });
 
   registerAdminPaths(registry);
+  registerSecuritySystemPaths(registry);
   registerRuntimePaths(registry);
   registerOpsPaths(registry);
 
@@ -44,7 +46,7 @@ export function buildOpenApiDocument(): GeneratedOpenApiDocument {
     info: {
       title: 'SAN WhatsApp Gateway API',
       version: '1.0.0',
-      description: 'Control Plane & Messaging API contract-first (Option B — WAHA GOWS sidecar).',
+      description: 'Contract-first Control Plane and Messaging API (WAHA GOWS / Baileys / Meta Cloud).',
     },
     servers: [{ url: 'http://localhost:3333', description: 'Local Fastify Control Plane' }],
   }) as unknown as GeneratedOpenApiDocument;

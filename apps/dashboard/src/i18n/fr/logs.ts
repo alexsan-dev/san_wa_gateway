@@ -1,0 +1,32 @@
+import type { DashboardDictionary } from '../en/index';
+
+export const logsFr: DashboardDictionary['logs'] = {
+  title: 'Logs Messages, Audit & Console DLQ',
+  subtitle: 'Historique immuable, filtrage non-destructif SWR et rejeu des webhooks en échec.',
+  tabs: {
+    messages: 'Messages',
+    dlq: 'Webhooks DLQ',
+    audit: 'Audit Admin',
+  },
+  directionFilterAria: 'Filtrer direction messages',
+  allDirections: 'Toutes directions',
+  outbound: 'Sortants',
+  inbound: 'Entrants',
+  messagesEmptyTitle: 'Aucun message',
+  messagesEmptyDescription: 'Les échanges entrants et sortants apparaîtront ici.',
+  colDirection: 'Direction',
+  colRecipient: 'Destinataire',
+  colType: 'Type',
+  colStatus: 'Statut',
+  colTimestamp: 'Horodatage',
+  dlqEmptyTitle: 'Aucun webhook en DLQ',
+  dlqEmptyDescription: 'Tous les webhooks sortants ont été livrés avec succès.',
+  attemptsSuffix: 'tentative(s)',
+  unknownError: 'Erreur inconnue',
+  replayButton: 'Rejouer',
+  auditEmptyTitle: 'Journal d’audit vide',
+  auditEmptyDescription: 'Les actions sensibles seront tracées ici.',
+  colAction: 'Action',
+  colActor: 'Acteur',
+  colTarget: 'Cible',
+};

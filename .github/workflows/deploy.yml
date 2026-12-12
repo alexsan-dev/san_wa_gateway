@@ -1,4 +1,4 @@
-name: CI & Atomic VPS Deploy
+name: CI & Optional Automated VPS Deploy
 
 on:
   push:
@@ -10,12 +10,35 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: production-deploy
+  group: ci-deploy-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  gate:
+    name: Check Workflow Toggle
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Evaluate SKIP_ACTIONS toggle
+        id: check
+        env:
+          SKIP_ACTIONS_SECRET: ${{ secrets.SKIP_ACTIONS }}
+          SKIP_ACTIONS_VAR: ${{ vars.SKIP_ACTIONS }}
+        run: |
+          RAW_VAL="${SKIP_ACTIONS_SECRET:-${SKIP_ACTIONS_VAR:-}}"
+          VAL="$(printf '%s' "${RAW_VAL}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [ "${VAL}" = "true" ] || [ "${VAL}" = "1" ] || [ "${VAL}" = "yes" ]; then
+            echo "::notice::SKIP_ACTIONS is enabled - skipping workflow jobs."
+            echo "run=halt" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=proceed" >> "$GITHUB_OUTPUT"
+          fi
+
   quality_gate:
     name: Quality Gate (Lint, Typecheck, Fitness, Build & Tests)
+    needs: gate
+    if: needs.gate.outputs.run == 'proceed'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -82,7 +105,17 @@ jobs:
       - name: Run Architectural Fitness Functions
         run: pnpm run fitness
 
-      - name: Prepare CI databases & run migrations
+      - name: Validate server installer dry-run modes & Compose profiles
+        run: |
+          ./install.sh --dry-run --domain wa.example.com --vhost-user san-wa --proxy-mode existing --db-mode bundled --redis-mode bundled --admin-email admin@example.com --non-interactive
+          ./install.sh --dry-run --domain wa.example.com --proxy-mode existing --db-mode external --database-url postgres://u:p@db.example.com:5432/san_wa --redis-mode external --redis-url redis://redis.example.com:6379/2 --admin-email admin@example.com --non-interactive
+          node bin/san-wa-gateway.mjs --version
+          node bin/san-wa-gateway.mjs --dry-run --domain wa.example.com --vhost-user san-wa --proxy-mode existing --admin-email admin@example.com --non-interactive
+          node infra/scripts/verify-npm-package.mjs --skip-fitness
+          COMPOSE_PROFILES=bundled-postgres,bundled-redis docker compose -f infra/docker-compose.yml config --quiet
+          COMPOSE_PROFILES= docker compose -f infra/docker-compose.yml config --quiet
+
+      - name: Prepare CI databases & apply migrations
         run: |
           psql -h 127.0.0.1 -U san_wa -d san_whatsapp_api \
             -c "CREATE DATABASE san_whatsapp_api_test;"
@@ -93,10 +126,10 @@ jobs:
         run: pnpm -r test
 
   deploy_vps:
-    name: Atomic Release Deploy to VPS
-    needs: quality_gate
+    name: Atomic Release Deploy to VPS (Optional)
+    needs: [gate, quality_gate]
     runs-on: ubuntu-latest
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    if: needs.gate.outputs.run == 'proceed' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch')
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       VPS_USER: ${{ secrets.VPS_USER }}
@@ -104,7 +137,7 @@ jobs:
       VPS_DOMAIN: ${{ secrets.VPS_DOMAIN }}
 
     steps:
-      - name: Check VPS deployment secrets
+      - name: Check optional VPS deployment secrets
         id: check_secrets
         env:
           HAS_SSH_KEY: ${{ secrets.VPS_SSH_KEY != '' }}
@@ -123,7 +156,7 @@ jobs:
               echo "::error::Missing VPS deployment secrets (VPS_HOST, VPS_USER, VPS_DOMAIN, VPS_SSH_KEY)."
               exit 1
             fi
-            echo "::notice::VPS deployment secrets are not configured — skipping VPS deployment. Configure VPS_HOST, VPS_USER, VPS_DOMAIN and VPS_SSH_KEY to enable auto-deploy."
+            echo "::notice::Optional VPS deployment secrets are not configured - skipping CD. See docs/CICD_OPTIONAL.md."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=true" >> "$GITHUB_OUTPUT"
@@ -133,7 +166,7 @@ jobs:
         if: steps.check_secrets.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
-      - name: Configure SSH Agent & known_hosts
+      - name: Configure SSH Agent
         if: steps.check_secrets.outputs.enabled == 'true'
         uses: webfactory/ssh-agent@v0.9.0
         with:
@@ -142,102 +175,79 @@ jobs:
       - name: Add VPS host key to known_hosts
         if: steps.check_secrets.outputs.enabled == 'true'
         run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
           ssh-keyscan -p "${VPS_PORT}" -H "${VPS_HOST}" >> ~/.ssh/known_hosts
 
-      - name: Resolve remote app directory and previous release
+      - name: Resolve remote CLI, app directory, and previous release
         if: steps.check_secrets.outputs.enabled == 'true'
         run: |
-          if ! REMOTE_APP_DIR="$(ssh -p "${VPS_PORT}" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
-            "sudo -n /usr/local/sbin/san-wa-deploy app-dir" 2>/dev/null)"; then
-            echo "::error::/usr/local/sbin/san-wa-deploy est absent ou non configuré sur le VPS."
-            echo "::error::Provisionnez le serveur : ./infra/scripts/provision-vps.sh --host ${VPS_HOST} --domain ${VPS_DOMAIN} --deploy-user ${VPS_USER}"
+          REMOTE_CLI="$(ssh -p "${VPS_PORT}" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
+            'if [ -x /usr/local/sbin/san-wa ]; then echo /usr/local/sbin/san-wa; elif [ -x /usr/local/sbin/san-wa-deploy ]; then echo /usr/local/sbin/san-wa-deploy; fi' || true)"
+          if [ -z "${REMOTE_CLI}" ]; then
+            echo "::error::san-wa CLI is not installed on the VPS. Run sudo ./install.sh on the server or ./infra/scripts/provision-vps.sh first."
             exit 1
           fi
-          case "${REMOTE_APP_DIR}" in
-            /*) ;;
-            *)
-              echo "::error::Répertoire applicatif invalide renvoyé par le wrapper : ${REMOTE_APP_DIR}"
-              exit 1
-              ;;
-          esac
-          case "${REMOTE_APP_DIR}" in
-            *[!A-Za-z0-9._/-]*)
-              echo "::error::Répertoire applicatif invalide renvoyé par le wrapper : ${REMOTE_APP_DIR}"
-              exit 1
-              ;;
-          esac
+          echo "REMOTE_CLI=${REMOTE_CLI}" >> "$GITHUB_ENV"
+
+          REMOTE_APP_DIR="$(ssh -p "${VPS_PORT}" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
+            "sudo -n '${REMOTE_CLI}' app-dir")"
           REMOTE_APP_DIR="${REMOTE_APP_DIR%/}"
-          if [ -z "${REMOTE_APP_DIR}" ] || [ "${REMOTE_APP_DIR}" = "/" ]; then
-            echo "::error::Répertoire applicatif invalide renvoyé par le wrapper."
+          if [[ ! "${REMOTE_APP_DIR}" =~ ^/[A-Za-z0-9._/-]+$ ]] || [ "${REMOTE_APP_DIR}" = "/" ]; then
+            echo "::error::Invalid remote app directory: ${REMOTE_APP_DIR}"
             exit 1
           fi
           echo "REMOTE_APP_DIR=${REMOTE_APP_DIR}" >> "$GITHUB_ENV"
 
           PREVIOUS_RELEASE="$(ssh -p "${VPS_PORT}" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
-            "sudo -n /usr/local/sbin/san-wa-deploy current-release" 2>/dev/null || true)"
+            "sudo -n '${REMOTE_CLI}' current-release" 2>/dev/null || true)"
           echo "PREVIOUS_RELEASE=${PREVIOUS_RELEASE}" >> "$GITHUB_ENV"
-          echo "Répertoire applicatif : ${REMOTE_APP_DIR}"
-          echo "Release précédente    : ${PREVIOUS_RELEASE:-<aucune>}"
 
-      - name: Package release archive & deploy atomically
+      - name: Package & deploy release archive
         if: steps.check_secrets.outputs.enabled == 'true'
         run: |
           RELEASE_ID="$(date -u +%Y%m%d_%H%M%S)_${GITHUB_SHA::7}"
           echo "RELEASE_ID=${RELEASE_ID}" >> "$GITHUB_ENV"
           git archive --format=tar.gz -o "/tmp/san-wa-${RELEASE_ID}.tar.gz" HEAD
-
-          scp -P "${VPS_PORT}" "/tmp/san-wa-${RELEASE_ID}.tar.gz" \
-            "${VPS_USER}@${VPS_HOST}:/tmp/san-wa-${RELEASE_ID}.tar.gz"
+          scp -P "${VPS_PORT}" "/tmp/san-wa-${RELEASE_ID}.tar.gz" "${VPS_USER}@${VPS_HOST}:/tmp/san-wa-${RELEASE_ID}.tar.gz"
 
           ssh -p "${VPS_PORT}" -o BatchMode=yes -o ServerAliveInterval=30 "${VPS_USER}@${VPS_HOST}" \
-            "RELEASE_ID='${RELEASE_ID}' REMOTE_APP_DIR='${REMOTE_APP_DIR}' bash -s" <<'EOF'
+            "RELEASE_ID='${RELEASE_ID}' REMOTE_APP_DIR='${REMOTE_APP_DIR}' REMOTE_CLI='${REMOTE_CLI}' bash -s" <<'EOF'
           set -euo pipefail
-          BASE_DIR="${REMOTE_APP_DIR}"
-          REL_DIR="${BASE_DIR}/releases/${RELEASE_ID}"
-
-          if [ ! -f "${BASE_DIR}/shared/.env" ]; then
-            echo "::error::${BASE_DIR}/shared/.env introuvable sur le VPS. Relancez ./infra/scripts/provision-vps.sh."
+          REL_DIR="${REMOTE_APP_DIR}/releases/${RELEASE_ID}"
+          if [ ! -f "${REMOTE_APP_DIR}/shared/.env" ]; then
+            echo "::error::${REMOTE_APP_DIR}/shared/.env missing on VPS. Run ./install.sh or ./infra/scripts/provision-vps.sh."
             exit 1
           fi
-
           mkdir -p "${REL_DIR}"
           tar -xzf "/tmp/san-wa-${RELEASE_ID}.tar.gz" -C "${REL_DIR}"
           rm -f "/tmp/san-wa-${RELEASE_ID}.tar.gz"
-
-          ln -sfn "${BASE_DIR}/shared/.env" "${REL_DIR}/.env"
-          sudo -n /usr/local/sbin/san-wa-deploy up "${RELEASE_ID}" </dev/null
+          ln -sfn "${REMOTE_APP_DIR}/shared/.env" "${REL_DIR}/.env"
+          sudo -n "${REMOTE_CLI}" up "${RELEASE_ID}" --build-local </dev/null
           EOF
 
       - name: Verify live HTTPS healthcheck
         if: steps.check_secrets.outputs.enabled == 'true'
         run: |
           TARGET="https://${VPS_DOMAIN}/health"
-          echo "Vérification santé production sur ${TARGET}..."
+          echo "Probing ${TARGET}..."
           for i in $(seq 1 12); do
             STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "${TARGET}" || echo "000")
             if [ "${STATUS}" = "200" ]; then
               curl -fsS "${TARGET}"
               echo ""
-              echo "✔ Production opérationnelle (HTTP 200)."
               exit 0
             fi
-            echo "Tentative ${i}/12 -> HTTP ${STATUS}, attente 3s..."
             sleep 3
           done
-          echo "::error::Healthcheck production en échec sur ${TARGET}"
+          echo "::error::Production healthcheck failed at ${TARGET}"
           exit 1
 
       - name: Automatic Rollback on Deploy Failure
         if: failure() && steps.check_secrets.outputs.enabled == 'true'
         run: |
           if [ -z "${PREVIOUS_RELEASE}" ]; then
-            echo "::warning::Aucune release antérieure connue — rollback automatique impossible."
+            echo "::warning::No previous release available - automatic rollback skipped."
             exit 0
           fi
-          echo "::warning::Déploiement ou sonde santé en échec — rollback automatique vers ${PREVIOUS_RELEASE}..."
           ssh -p "${VPS_PORT}" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
-            "sudo -n /usr/local/sbin/san-wa-deploy rollback '${PREVIOUS_RELEASE}'" || {
-              echo "::warning::Le rollback automatique a échoué. Exécutez ./infra/scripts/deploy-vps.sh rollback ${PREVIOUS_RELEASE}"
-            }
+            "sudo -n '${REMOTE_CLI}' rollback '${PREVIOUS_RELEASE}'" || true

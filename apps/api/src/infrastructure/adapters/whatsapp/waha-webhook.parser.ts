@@ -35,7 +35,7 @@ export function parseWahaInboundWebhook(
   const sig = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
   const algo = Array.isArray(rawAlgo) ? rawAlgo[0] : rawAlgo;
   if (!verifyHmac(webhookSecret, rawBody, sig, algo)) {
-    throw new ProviderRequestError('Signature webhook WAHA HMAC invalide.', 401, 'INVALID_WEBHOOK_SIGNATURE');
+    throw new ProviderRequestError('Invalid WAHA HMAC webhook signature.', 401, 'INVALID_WEBHOOK_SIGNATURE');
   }
 
   const parsedJson = JSON.parse(rawBody) as unknown;

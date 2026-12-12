@@ -63,7 +63,7 @@ export async function apiRequestJson<T>(
     throw new ApiClientError(
       res.status,
       errEnv?.error?.code ?? 'HTTP_ERROR',
-      errEnv?.error?.message ?? `Erreur HTTP ${res.status}`,
+      errEnv?.error?.message ?? `HTTP error ${res.status}`,
       errEnv?.error?.details
     );
   }

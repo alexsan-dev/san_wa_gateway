@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="220" viewBox="0 0 900 220" fill="none" role="img" aria-labelledby="title desc">
-  <title id="title">san_wa_gateway — Logo Dark Theme</title>
-  <desc id="desc">Logo horizontal SAN Series pour san_wa_gateway (thème sombre) : châssis Swiss Precision et module relais Signal Emerald.</desc>
+  <title id="title">san_wa_gateway - Logo Dark Theme</title>
+  <desc id="desc">Horizontal SAN Series logo for san_wa_gateway (dark theme): Swiss Precision frame and Signal Emerald relay module.</desc>
 
   <!-- SAN Series Swiss Precision Chassis (160x160 on 8px grid) -->
   <g transform="translate(28 30)">
@@ -23,5 +23,5 @@
 
   <!-- Subtitle -->
   <rect x="222" y="155" width="8" height="8" fill="#10B981"/>
-  <text x="242" y="164" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="600" letter-spacing="2.4" fill="#A1A1AA">SOVEREIGN WHATSAPP GATEWAY · ALEXSAN.PRO</text>
+  <text x="242" y="164" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="16" font-weight="600" letter-spacing="2.4" fill="#A1A1AA">SELF-HOSTED MULTI-APP WHATSAPP GATEWAY · MIT</text>
 </svg>

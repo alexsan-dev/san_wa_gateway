@@ -1,0 +1,28 @@
+meta {
+  name: Enable 2FA Invalid Code 401
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/2fa/enable
+  body: json
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+body:json {
+  {
+    "code": "000000"
+  }
+}
+
+assert {
+  res.status: eq 401
+  res.body.success: eq false
+  res.body.error.code: eq TOTP_INVALID
+  res.body.meta.request_id: isDefined
+}

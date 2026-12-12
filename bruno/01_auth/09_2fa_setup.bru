@@ -1,0 +1,24 @@
+meta {
+  name: Setup 2FA TOTP
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/2fa/setup
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.otpauthUrl: isDefined
+  res.body.data.manualEntryKey: isDefined
+  res.body.data.recoveryCodes.length: eq 8
+  res.body.meta.request_id: isDefined
+}

@@ -11,7 +11,7 @@ export function registerErrorHandlers(app: FastifyInstance): void {
       data: null,
       error: {
         code: 'RESOURCE_NOT_FOUND',
-        message: `Route introuvable: ${req.method} ${req.url}`,
+        message: `Route not found: ${req.method} ${req.url}`,
       },
       meta: buildMeta(requestId),
     });
@@ -39,7 +39,7 @@ export function registerErrorHandlers(app: FastifyInstance): void {
         data: null,
         error: {
           code: 'VALIDATION_FAILED',
-          message: 'Les données soumises comportent des erreurs de validation.',
+          message: 'Submitted payload contains validation errors.',
           details: formatZodDetails(err),
         },
         meta: buildMeta(requestId),
@@ -53,7 +53,7 @@ export function registerErrorHandlers(app: FastifyInstance): void {
         data: null,
         error: {
           code: 'RATE_LIMIT_EXCEEDED',
-          message: 'Seuil maximal d’appels dépassé.',
+          message: 'Rate limit exceeded.',
         },
         meta: buildMeta(requestId),
       });
@@ -65,7 +65,7 @@ export function registerErrorHandlers(app: FastifyInstance): void {
         data: null,
         error: {
           code: 'VALIDATION_FAILED',
-          message: maybeFastify.message || 'Corps de requête JSON invalide.',
+          message: maybeFastify.message || 'Invalid JSON request body.',
         },
         meta: buildMeta(requestId),
       });
@@ -77,7 +77,7 @@ export function registerErrorHandlers(app: FastifyInstance): void {
       data: null,
       error: {
         code: 'INTERNAL_SERVER_ERROR',
-        message: 'Une erreur interne est survenue.',
+        message: 'An internal server error occurred.',
       },
       meta: buildMeta(requestId),
     });

@@ -8,50 +8,22 @@ import {
   FlowVersionDtoSchema,
 } from '@san/contracts';
 import { useState, type FormEvent } from 'react';
+import { useI18n } from '../../i18n/i18n-context';
 import { apiGetPaginated, apiMutateSuccess } from '../../lib/api-client';
 import { useSwrQuery } from '../../lib/use-swr-query';
 import { DashboardShell } from '../layout/dashboard-shell';
 import { ColdSkeletonRows, EmptyStateView, ErrorBanner, StatusBadge } from '../ui/state-views';
 import { FlowDryRunTester } from './flow-dry-run';
-
-const PACK_PRESET = JSON.stringify(
-  {
-    ttlSeconds: 1800,
-    triggers: [{ type: 'keyword', pattern: 'pack', initialState: 'menu_pack' }],
-    states: {
-      menu_pack: {
-        onEnter: [
-          {
-            type: 'reply_menu',
-            header: 'Nos Packs',
-            body: 'Répondez par un chiffre :',
-            items: [
-              { number: 1, label: 'Pack Starter', description: 'Essentiel multi-canaux' },
-              { number: 2, label: 'Pack Business', description: 'Volume & automatisation' },
-            ],
-          },
-        ],
-        transitions: [
-          {
-            on: 'menu_choice',
-            match: '1',
-            nextState: 'done',
-            actions: [{ type: 'reply_text', text: 'Pack Starter sélectionné.' }, { type: 'end' }],
-          },
-        ],
-      },
-      done: { transitions: [] },
-    },
-  },
-  null,
-  2
-);
+import { PACK_PRESET_JSON } from './pack-preset';
 
 export function FlowsClient() {
-  const [name, setName] = useState('Parcours Pack Interactif');
+  const { t } = useI18n();
+  const [customName, setCustomName] = useState<string | null>(null);
   const [selectedAppId, setSelectedAppId] = useState('');
-  const [definitionJson, setDefinitionJson] = useState(PACK_PRESET);
+  const [definitionJson, setDefinitionJson] = useState(PACK_PRESET_JSON);
   const [actionError, setActionError] = useState<Error | null>(null);
+
+  const flowName = customName ?? t.flows.defaultName;
 
   const flowsQuery = useSwrQuery('flows:list', (s) =>
     apiGetPaginated('/api/v1/flows?page=1&perPage=50', FlowDtoSchema, s)
@@ -65,7 +37,7 @@ export function FlowsClient() {
   const parseDef = () => {
     const raw = JSON.parse(definitionJson) as unknown;
     const checked = FlowDefinitionSchema.safeParse(raw);
-    if (!checked.success) throw new Error(checked.error.issues[0]?.message ?? 'Flow JSONB invalide');
+    if (!checked.success) throw new Error(checked.error.issues[0]?.message ?? t.flows.invalidJsonError);
     return checked.data;
   };
 
@@ -74,7 +46,7 @@ export function FlowsClient() {
     setActionError(null);
     try {
       const definition = parseDef();
-      const body = CreateFlowRequestSchema.parse({ appId, name, definition });
+      const body = CreateFlowRequestSchema.parse({ appId, name: flowName, definition });
       await apiMutateSuccess('POST', '/api/v1/flows', FlowDtoSchema, body);
       await flowsQuery.refetch();
     } catch (err) {
@@ -110,8 +82,8 @@ export function FlowsClient() {
 
   return (
     <DashboardShell
-      title="Triggers & Flows FSM Hybrides"
-      subtitle="Automates JSONB versionnés (mots-clés, menus numérotés, polls, callouts HMAC 3s)."
+      title={t.flows.title}
+      subtitle={t.flows.subtitle}
       isRevalidating={flowsQuery.isRevalidating}
       isOffline={flowsQuery.isOffline}
       lastSyncedAt={flowsQuery.lastSyncedAt}
@@ -121,18 +93,18 @@ export function FlowsClient() {
       <div className="grid gap-6 lg:grid-cols-2">
         <form onSubmit={(e) => void handleCreateFlow(e)} className="space-y-3 rounded-md border border-border bg-surface p-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-on-surface">Éditeur de Graphe FSM</h2>
+            <h2 className="text-sm font-bold text-on-surface">{t.flows.editorTitle}</h2>
             <button
               type="button"
-              onClick={() => setDefinitionJson(PACK_PRESET)}
+              onClick={() => setDefinitionJson(PACK_PRESET_JSON)}
               className="inline-flex min-h-12 items-center rounded-sm border border-border px-3 text-xs font-semibold text-accent"
             >
-              Preset &quot;pack&quot;
+              {t.flows.presetButton}
             </button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <select
-              aria-label="Application du flow"
+              aria-label={t.flows.appSelectAria}
               value={appId}
               onChange={(e) => setSelectedAppId(e.target.value)}
               className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 text-xs text-on-surface"
@@ -144,14 +116,14 @@ export function FlowsClient() {
             <input
               type="text"
               required
-              aria-label="Nom du flow"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              aria-label={t.flows.nameAria}
+              value={flowName}
+              onChange={(e) => setCustomName(e.target.value)}
               className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 text-xs text-on-surface"
             />
           </div>
           <textarea
-            aria-label="Définition JSONB FSM"
+            aria-label={t.flows.definitionAria}
             rows={10}
             value={definitionJson}
             onChange={(e) => setDefinitionJson(e.target.value)}
@@ -163,18 +135,18 @@ export function FlowsClient() {
             disabled={!appId}
             className="inline-flex min-h-12 w-full items-center justify-center rounded-sm bg-primary px-4 text-xs font-bold text-on-primary disabled:opacity-50"
           >
-            Créer le Flow (v1)
+            {t.flows.createButton}
           </button>
         </form>
 
         <section className="space-y-3 rounded-md border border-border bg-surface p-4">
-          <h2 className="text-sm font-bold text-on-surface">Flows Versionnés Actifs</h2>
+          <h2 className="text-sm font-bold text-on-surface">{t.flows.listTitle}</h2>
           {flowsQuery.isColdLoading ? (
             <ColdSkeletonRows rows={3} />
           ) : flows.length === 0 ? (
             <EmptyStateView
-              title="Aucun flow configuré"
-              description="Créez un premier parcours avec le preset « pack » ci-contre."
+              title={t.flows.emptyTitle}
+              description={t.flows.emptyDescription}
             />
           ) : (
             <ul className="space-y-3">
@@ -184,10 +156,13 @@ export function FlowsClient() {
                     <div>
                       <p className="font-semibold text-on-surface">{f.name}</p>
                       <p className="font-mono text-on-surface-muted tabular-nums">
-                        Version active : v{f.activeVersion}
+                        {t.flows.activeVersionLabel} v{f.activeVersion}
                       </p>
                     </div>
-                    <StatusBadge status={f.isEnabled ? 'active' : 'paused'} label={f.isEnabled ? 'Actif' : 'Désactivé'} />
+                    <StatusBadge
+                      status={f.isEnabled ? 'active' : 'paused'}
+                      label={f.isEnabled ? t.flows.statusEnabled : t.flows.statusDisabled}
+                    />
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -195,14 +170,14 @@ export function FlowsClient() {
                       onClick={() => void handleToggle(f.id, !f.isEnabled)}
                       className="inline-flex min-h-12 items-center rounded-sm border border-border bg-surface px-3 font-semibold text-on-surface"
                     >
-                      {f.isEnabled ? 'Désactiver' : 'Activer'}
+                      {f.isEnabled ? t.flows.disableButton : t.flows.enableButton}
                     </button>
                     <button
                       type="button"
                       onClick={() => void handlePublishVersion(f.id)}
                       className="inline-flex min-h-12 items-center rounded-sm border border-accent/50 bg-surface px-3 font-semibold text-on-surface"
                     >
-                      Publier v{f.activeVersion + 1}
+                      {t.flows.publishPrefix}{f.activeVersion + 1}
                     </button>
                   </div>
                 </li>

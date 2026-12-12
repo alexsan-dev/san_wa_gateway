@@ -78,7 +78,7 @@ export class SessionsService {
           proxyUrlEnc,
         })
         .returning();
-      if (!created) throw new AppError('INTERNAL_SERVER_ERROR', 'Création session échouée.');
+      if (!created) throw new AppError('INTERNAL_SERVER_ERROR', 'Failed to create WhatsApp session.');
 
       await trx.insert(schema.auditLogs).values({
         actorType: 'admin',
@@ -102,7 +102,7 @@ export class SessionsService {
       .where(eq(schema.waSessions.id, sessionId))
       .limit(1);
     const found = rows[0];
-    if (!found) throw new AppError('RESOURCE_NOT_FOUND', 'Session WhatsApp introuvable.');
+    if (!found) throw new AppError('RESOURCE_NOT_FOUND', 'WhatsApp session not found.');
     return toWaSessionDto(found);
   }
 
@@ -118,7 +118,7 @@ export class SessionsService {
       .where(eq(schema.waSessions.id, sessionId))
       .limit(1);
     const current = currentRows[0];
-    if (!current) throw new AppError('RESOURCE_NOT_FOUND', 'Session WhatsApp introuvable.');
+    if (!current) throw new AppError('RESOURCE_NOT_FOUND', 'WhatsApp session not found.');
 
     if (
       input.status === 'active' &&
@@ -128,7 +128,7 @@ export class SessionsService {
     ) {
       throw new AppError(
         'SESSION_TIMELOCK_463',
-        'Circuit breaker 463 actif : reprise interdite avant expiration du timelock.'
+        'Circuit breaker 463 active: resume blocked until timelock expires.'
       );
     }
 
@@ -151,7 +151,7 @@ export class SessionsService {
         .set(patch)
         .where(eq(schema.waSessions.id, sessionId))
         .returning();
-      if (!row) throw new AppError('RESOURCE_NOT_FOUND', 'Session WhatsApp introuvable.');
+      if (!row) throw new AppError('RESOURCE_NOT_FOUND', 'WhatsApp session not found.');
 
       await trx.insert(schema.auditLogs).values({
         actorType: 'admin',

@@ -7,7 +7,7 @@ import { z } from '../zod.js';
 
 const idParams = z.object({ id: z.string().uuid() });
 const errResp = {
-  description: 'Erreur normalisée',
+  description: 'Canonical error response',
   content: { 'application/json': { schema: ErrorEnvelopeSchema } },
 };
 
@@ -20,7 +20,7 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
     tags: ['Observability'],
     responses: {
       200: {
-        description: 'Sonde de santé API, base PostgreSQL et Redis',
+        description: 'API, PostgreSQL, and Redis health probe',
         content: { 'application/json': { schema: HealthResponseSchema } },
       },
       503: errResp,
@@ -35,7 +35,7 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
     request: { params: idParams },
     responses: {
       200: {
-        description: 'Liste des clés API d’une application (sans secret en clair)',
+        description: 'List application API keys (without plaintext secrets)',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(z.array(ApiKeyDtoSchema)) } },
       },
       404: errResp,
@@ -55,7 +55,7 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
     },
     responses: {
       200: {
-        description: 'Liste des quotas (app × session)',
+        description: 'List quotas (app x session)',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(z.array(QuotaDtoSchema)) } },
       },
     },
@@ -69,7 +69,7 @@ export function registerOpsPaths(registry: OpenAPIRegistry): void {
     request: { params: idParams },
     responses: {
       200: {
-        description: 'Liens QR actifs révoqués pour cette session',
+        description: 'Active QR pairing links revoked for this session',
         content: { 'application/json': { schema: createSuccessEnvelopeSchema(RevokePairingLinksResponseDataSchema) } },
       },
       404: errResp,

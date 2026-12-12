@@ -1,11 +1,11 @@
 /**
- * TOKENS OFFICIELS ANTIGRAVITY (san_*)
- * SOURCE UNIQUE DE VÉRITÉ : .agents/rules/BRAND.md
- * Préfixe --san-* pour éviter toute référence CSS cyclique sous Tailwind CSS v4 (@theme inline).
+ * OFFICIAL DESIGN TOKENS (san_*)
+ * SINGLE SOURCE OF TRUTH: .agents/rules/BRAND.md
+ * Prefix --san-* prevents cyclic CSS references under Tailwind CSS v4 (@theme inline).
  */
 
 :root {
-  /* --- Couleurs Sémantiques (Mode Sombre) --- */
+  /* --- Semantic Colors (Dark Mode) --- */
   --san-color-primary: #10B981;
   --san-color-primary-hover: #059669;
   --san-color-on-primary: #030712;
@@ -22,7 +22,7 @@
   --san-color-error: #EF4444;
   --san-color-info: #3B82F6;
 
-  /* --- Échelle d'Espacement Déterministe --- */
+  /* --- Deterministic Spacing Scale --- */
   --san-space-1: 4px;
   --san-space-2: 8px;
   --san-space-3: 12px;
@@ -34,7 +34,7 @@
   --san-space-12: 48px;
   --san-space-16: 64px;
 
-  /* --- Rayons de Courbure --- */
+  /* --- Border Radii --- */
   --san-radius-none: 0px;
   --san-radius-sm: 4px;
   --san-radius-md: 8px;
@@ -42,14 +42,14 @@
   --san-radius-xl: 16px;
   --san-radius-full: 9999px;
 
-  /* --- Ombres & Élévations --- */
+  /* --- Shadows & Elevations --- */
   --san-shadow-none: none;
   --san-shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
   --san-shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
   --san-shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1);
   --san-shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
 
-  /* --- Signature Cinétique & Mouvement --- */
+  /* --- Kinetic & Motion Signature --- */
   --san-duration-fast: 150ms;
   --san-duration-normal: 250ms;
   --san-duration-slow: 400ms;
@@ -60,14 +60,14 @@
   --san-ease-ease-out: cubic-bezier(0.0, 0.0, 0.2, 1.0);
   --san-ease-ease-in-out: cubic-bezier(0.16, 1.0, 0.3, 1.0);
 
-  /* --- Typographie (offline-safe sans requête Google Fonts au build Docker) --- */
+  /* --- Typography (offline-safe without Google Fonts requests during Docker builds) --- */
   --san-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --san-font-display: Inter, -apple-system, sans-serif;
   --san-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 [data-theme="light"] {
-  /* --- Couleurs Sémantiques (Mode Clair) --- */
+  /* --- Semantic Colors (Light Mode) --- */
   --san-color-primary: #047857;
   --san-color-primary-hover: #065F46;
   --san-color-on-primary: #FFFFFF;
@@ -85,7 +85,7 @@
   --san-color-info: #2563EB;
 }
 
-/* Mapping Tailwind CSS v4 @theme inline sans aucune référence cyclique */
+/* Tailwind CSS v4 @theme inline mapping without cyclic variable references */
 @theme inline {
   --color-primary: var(--san-color-primary);
   --color-primary-hover: var(--san-color-primary-hover);

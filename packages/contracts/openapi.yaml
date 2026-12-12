@@ -2,7 +2,8 @@ openapi: 3.1.0
 info:
   title: SAN WhatsApp Gateway API
   version: 1.0.0
-  description: Control Plane & Messaging API contract-first (Option B — WAHA GOWS sidecar).
+  description: Contract-first Control Plane and Messaging API (WAHA GOWS / Baileys
+    / Meta Cloud).
 servers:
   - url: http://localhost:3333
     description: Local Fastify Control Plane
@@ -34,6 +35,11 @@ components:
           minLength: 1
         totpEnabled:
           type: boolean
+        passwordChangedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
         createdAt:
           type: string
           format: date-time
@@ -42,6 +48,7 @@ components:
         - email
         - role
         - totpEnabled
+        - passwordChangedAt
         - createdAt
     LoginResponseData:
       type: object
@@ -112,6 +119,8 @@ components:
         - PAIRING_TOKEN_EXPIRED
         - PAIRING_ALREADY_CLAIMED
         - INVALID_WEBHOOK_SIGNATURE
+        - TOTP_REQUIRED
+        - TOTP_INVALID
     ErrorBody:
       type: object
       properties:
@@ -159,6 +168,10 @@ components:
         totpCode:
           type: string
           pattern: ^\d{6}$
+        recoveryCode:
+          type: string
+          minLength: 8
+          maxLength: 32
       required:
         - email
         - password
@@ -532,6 +545,240 @@ components:
           maxLength: 256
       required:
         - token
+    ChangePasswordResponseData:
+      type: object
+      properties:
+        passwordChanged:
+          type: boolean
+          enum:
+            - true
+        passwordChangedAt:
+          type: string
+          format: date-time
+        revokedSessionsCount:
+          type: integer
+          minimum: 0
+      required:
+        - passwordChanged
+        - passwordChangedAt
+        - revokedSessionsCount
+    StrongPassword:
+      type: string
+      minLength: 12
+      maxLength: 128
+    ChangePasswordRequest:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+        newPassword:
+          $ref: "#/components/schemas/StrongPassword"
+        revokeOtherSessions:
+          type: boolean
+          default: true
+      required:
+        - currentPassword
+        - newPassword
+    TotpSetupResponseData:
+      type: object
+      properties:
+        otpauthUrl:
+          type: string
+          minLength: 1
+        manualEntryKey:
+          type: string
+          minLength: 16
+        issuer:
+          type: string
+          minLength: 1
+        accountName:
+          type: string
+          minLength: 1
+        expiresAt:
+          type: string
+          format: date-time
+        recoveryCodes:
+          type: array
+          items:
+            type: string
+            minLength: 8
+      required:
+        - otpauthUrl
+        - manualEntryKey
+        - issuer
+        - accountName
+        - expiresAt
+        - recoveryCodes
+    TotpEnableResponseData:
+      type: object
+      properties:
+        totpEnabled:
+          type: boolean
+          enum:
+            - true
+      required:
+        - totpEnabled
+    TotpEnableRequest:
+      type: object
+      properties:
+        code:
+          type: string
+          pattern: ^\d{6}$
+      required:
+        - code
+    TotpDisableResponseData:
+      type: object
+      properties:
+        totpEnabled:
+          type: boolean
+          enum:
+            - false
+      required:
+        - totpEnabled
+    TotpDisableRequest:
+      type: object
+      properties:
+        currentPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+        totpCode:
+          type: string
+          pattern: ^\d{6}$
+        recoveryCode:
+          type: string
+          minLength: 8
+          maxLength: 32
+      required:
+        - currentPassword
+    AdminSessionDto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        current:
+          type: boolean
+        ipAddress:
+          type:
+            - string
+            - "null"
+        userAgent:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - current
+        - ipAddress
+        - userAgent
+        - createdAt
+        - lastSeenAt
+        - expiresAt
+    RevokeAdminSessionResponseData:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        revoked:
+          type: boolean
+          enum:
+            - true
+      required:
+        - id
+        - revoked
+    SetupChecklistDto:
+      type: object
+      properties:
+        passwordChanged:
+          type: boolean
+        totpEnabled:
+          type: boolean
+        hasActiveSession:
+          type: boolean
+        hasApp:
+          type: boolean
+        hasApiKey:
+          type: boolean
+        completedSteps:
+          type: integer
+          minimum: 0
+          maximum: 5
+        totalSteps:
+          type: number
+          enum:
+            - 5
+      required:
+        - passwordChanged
+        - totpEnabled
+        - hasActiveSession
+        - hasApp
+        - hasApiKey
+        - completedSteps
+        - totalSteps
+    ReleaseNoteEntryDto:
+      type: object
+      properties:
+        version:
+          type: string
+          minLength: 1
+        date:
+          type: string
+          minLength: 1
+        highlights:
+          type: array
+          items:
+            type: string
+            minLength: 1
+      required:
+        - version
+        - date
+        - highlights
+    SystemInfoDto:
+      type: object
+      properties:
+        version:
+          type: string
+          minLength: 1
+        waDriver:
+          type: string
+          enum:
+            - waha_gows
+            - baileys
+            - meta_cloud
+        nodeVersion:
+          type: string
+          minLength: 1
+        uptimeSeconds:
+          type: integer
+          minimum: 0
+        setupChecklist:
+          $ref: "#/components/schemas/SetupChecklistDto"
+        releaseNotes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReleaseNoteEntryDto"
+      required:
+        - version
+        - waDriver
+        - nodeVersion
+        - uptimeSeconds
+        - setupChecklist
+        - releaseNotes
     SendMessageAcceptedData:
       type: object
       properties:
@@ -1285,7 +1532,7 @@ paths:
               $ref: "#/components/schemas/LoginRequest"
       responses:
         "200":
-          description: Session admin créée (cookie HttpOnly)
+          description: Admin session created (HttpOnly cookie)
           content:
             application/json:
               schema:
@@ -1306,7 +1553,7 @@ paths:
                   - data
                   - meta
         "401":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -1319,7 +1566,7 @@ paths:
         - adminCookie: []
       responses:
         "200":
-          description: Session révoquée
+          description: Session revoked
           content:
             application/json:
               schema:
@@ -1346,7 +1593,7 @@ paths:
       security: *a1
       responses:
         "200":
-          description: Admin authentifié
+          description: Authenticated administrator profile
           content:
             application/json:
               schema:
@@ -1367,7 +1614,7 @@ paths:
                   - data
                   - meta
         "401":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -1419,7 +1666,7 @@ paths:
           in: query
       responses:
         "200":
-          description: Liste paginée des applications
+          description: Paginated list of applications
           content:
             application/json:
               schema:
@@ -1457,7 +1704,7 @@ paths:
               $ref: "#/components/schemas/CreateAppRequest"
       responses:
         "201":
-          description: Application créée
+          description: Application created
           content:
             application/json:
               schema:
@@ -1478,7 +1725,7 @@ paths:
                   - data
                   - meta
         "422":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -1497,7 +1744,7 @@ paths:
           in: path
       responses:
         "200":
-          description: Détail application
+          description: Application details
           content:
             application/json:
               schema:
@@ -1518,7 +1765,7 @@ paths:
                   - data
                   - meta
         "404":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -1541,7 +1788,7 @@ paths:
               $ref: "#/components/schemas/UpdateAppRequest"
       responses:
         "200":
-          description: Application mise à jour
+          description: Application updated
           content:
             application/json:
               schema:
@@ -1580,7 +1827,7 @@ paths:
               $ref: "#/components/schemas/CreateApiKeyRequest"
       responses:
         "201":
-          description: Clé API générée (affichée une seule fois)
+          description: API key generated (displayed once)
           content:
             application/json:
               schema:
@@ -1614,7 +1861,7 @@ paths:
           in: path
       responses:
         "200":
-          description: Liste des clés API d’une application (sans secret en clair)
+          description: List application API keys (without plaintext secrets)
           content:
             application/json:
               schema:
@@ -1637,7 +1884,7 @@ paths:
                   - data
                   - meta
         "404":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -1662,7 +1909,7 @@ paths:
           in: path
       responses:
         "200":
-          description: Clé API révoquée
+          description: API key revoked
           content:
             application/json:
               schema:
@@ -1707,7 +1954,7 @@ paths:
               $ref: "#/components/schemas/UpsertQuotaRequest"
       responses:
         "200":
-          description: Quota configuré
+          description: Quota updated
           content:
             application/json:
               schema:
@@ -1774,7 +2021,7 @@ paths:
           in: query
       responses:
         "200":
-          description: Sessions WhatsApp
+          description: WhatsApp sessions list
           content:
             application/json:
               schema:
@@ -1812,7 +2059,7 @@ paths:
               $ref: "#/components/schemas/CreateSessionRequest"
       responses:
         "201":
-          description: Session créée
+          description: WhatsApp session created
           content:
             application/json:
               schema:
@@ -1846,7 +2093,7 @@ paths:
           in: path
       responses:
         "200":
-          description: Détail session
+          description: WhatsApp session details
           content:
             application/json:
               schema:
@@ -1884,7 +2131,7 @@ paths:
               $ref: "#/components/schemas/UpdateSessionRequest"
       responses:
         "200":
-          description: Session modifiée
+          description: WhatsApp session updated
           content:
             application/json:
               schema:
@@ -1918,7 +2165,7 @@ paths:
           in: path
       responses:
         "201":
-          description: Lien QR signé éphémère généré (ttl 180s)
+          description: Ephemeral signed QR pairing link generated (180s TTL)
           content:
             application/json:
               schema:
@@ -1939,7 +2186,7 @@ paths:
                   - data
                   - meta
         "503":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -1957,7 +2204,7 @@ paths:
           in: path
       responses:
         "200":
-          description: Liens QR actifs révoqués pour cette session
+          description: Active QR pairing links revoked for this session
           content:
             application/json:
               schema:
@@ -1978,7 +2225,7 @@ paths:
                   - data
                   - meta
         "404":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -1994,7 +2241,7 @@ paths:
               $ref: "#/components/schemas/ClaimPairingRequest"
       responses:
         "200":
-          description: Verrou mono-spectateur acquis (cookie HttpOnly; SameSite=Strict)
+          description: Single-viewer lock acquired (HttpOnly; SameSite=Strict cookie)
           content:
             application/json:
               schema:
@@ -2015,13 +2262,13 @@ paths:
                   - data
                   - meta
         "409":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "410":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -2034,9 +2281,301 @@ paths:
         - pairingCookie: []
       responses:
         "200":
-          description: "Flux SSE QR temps réel (Cache-Control: no-store)"
+          description: "Real-time QR SSE stream (Cache-Control: no-store)"
         "401":
-          description: Erreur normalisée
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/auth/password:
+    post:
+      tags:
+        - Auth
+      security: &a3
+        - adminCookie: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "200":
+          description: Administrator password updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/ChangePasswordResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "401":
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/auth/2fa/setup:
+    post:
+      tags:
+        - Auth
+      security: *a3
+      responses:
+        "200":
+          description: Pending TOTP enrollment secret and one-time recovery codes generated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/TotpSetupResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "401":
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/auth/2fa/enable:
+    post:
+      tags:
+        - Auth
+      security: *a3
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TotpEnableRequest"
+      responses:
+        "200":
+          description: Two-factor TOTP enabled for administrator account
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/TotpEnableResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "401":
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/auth/2fa/disable:
+    post:
+      tags:
+        - Auth
+      security: *a3
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TotpDisableRequest"
+      responses:
+        "200":
+          description: Two-factor TOTP disabled for administrator account
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/TotpDisableResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "401":
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/auth/sessions:
+    get:
+      tags:
+        - Auth
+      security: *a3
+      responses:
+        "200":
+          description: List active administrator web sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/AdminSessionDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "401":
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/auth/sessions/{id}:
+    delete:
+      tags:
+        - Auth
+      security: *a3
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: id
+          in: path
+      responses:
+        "200":
+          description: Administrator session revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/RevokeAdminSessionResponseData"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "401":
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Canonical error response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/system/info:
+    get:
+      tags:
+        - Observability
+      security: *a3
+      responses:
+        "200":
+          description: Gateway version, active driver, setup checklist, and release notes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/SystemInfoDto"
+                  error:
+                    type: "null"
+                  meta:
+                    $ref: "#/components/schemas/ResponseMeta"
+                required:
+                  - success
+                  - data
+                  - meta
+        "401":
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -2045,7 +2584,7 @@ paths:
     post:
       tags:
         - Messaging
-      security: &a3
+      security: &a4
         - apiKeyBearer: []
       parameters:
         - schema:
@@ -2061,7 +2600,7 @@ paths:
               $ref: "#/components/schemas/SendMessageRequest"
       responses:
         "202":
-          description: Message accepté en file anti-ban (202 Accepted)
+          description: Message accepted into anti-ban outbound queue (202 Accepted)
           content:
             application/json:
               schema:
@@ -2082,25 +2621,25 @@ paths:
                   - data
                   - meta
         "409":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "422":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "429":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
         "503":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -2109,7 +2648,7 @@ paths:
     get:
       tags:
         - Messaging
-      security: *a3
+      security: *a4
       parameters:
         - schema:
             type: string
@@ -2119,7 +2658,7 @@ paths:
           in: path
       responses:
         "200":
-          description: Statut détaillé du message
+          description: Detailed message delivery status
           content:
             application/json:
               schema:
@@ -2140,7 +2679,7 @@ paths:
                   - data
                   - meta
         "404":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -2149,7 +2688,7 @@ paths:
     get:
       tags:
         - Flows
-      security: &a4
+      security: &a5
         - adminCookie: []
       parameters:
         - schema:
@@ -2193,7 +2732,7 @@ paths:
           in: query
       responses:
         "200":
-          description: Liste des flows et triggers
+          description: List flows and keyword triggers
           content:
             application/json:
               schema:
@@ -2223,7 +2762,7 @@ paths:
     post:
       tags:
         - Flows
-      security: *a4
+      security: *a5
       requestBody:
         content:
           application/json:
@@ -2231,7 +2770,7 @@ paths:
               $ref: "#/components/schemas/CreateFlowRequest"
       responses:
         "201":
-          description: Flow créé (v1)
+          description: Flow created (v1)
           content:
             application/json:
               schema:
@@ -2255,7 +2794,7 @@ paths:
     get:
       tags:
         - Flows
-      security: *a4
+      security: *a5
       parameters:
         - schema:
             type: string
@@ -2265,7 +2804,7 @@ paths:
           in: path
       responses:
         "200":
-          description: Détail flow + versions
+          description: Flow details and versions
           content:
             application/json:
               schema:
@@ -2289,7 +2828,7 @@ paths:
     post:
       tags:
         - Flows
-      security: *a4
+      security: *a5
       parameters:
         - schema:
             type: string
@@ -2304,7 +2843,7 @@ paths:
               $ref: "#/components/schemas/CreateFlowVersionRequest"
       responses:
         "201":
-          description: Nouvelle version publiée
+          description: New flow version published
           content:
             application/json:
               schema:
@@ -2328,7 +2867,7 @@ paths:
     patch:
       tags:
         - Flows
-      security: *a4
+      security: *a5
       parameters:
         - schema:
             type: string
@@ -2343,7 +2882,7 @@ paths:
               $ref: "#/components/schemas/ToggleFlowRequest"
       responses:
         "200":
-          description: Statut activation mis à jour
+          description: Flow activation status updated
           content:
             application/json:
               schema:
@@ -2374,7 +2913,7 @@ paths:
               $ref: "#/components/schemas/WahaInboundWebhook"
       responses:
         "200":
-          description: Webhook WAHA ingéré
+          description: Inbound WAHA webhook ingested
           content:
             application/json:
               schema:
@@ -2395,7 +2934,7 @@ paths:
                   - data
                   - meta
         "401":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -2404,7 +2943,7 @@ paths:
     get:
       tags:
         - Webhooks
-      security: *a4
+      security: *a5
       parameters:
         - schema:
             type: integer
@@ -2447,7 +2986,7 @@ paths:
           in: query
       responses:
         "200":
-          description: Événements en Dead Letter Queue
+          description: Dead Letter Queue webhook events
           content:
             application/json:
               schema:
@@ -2478,7 +3017,7 @@ paths:
     post:
       tags:
         - Webhooks
-      security: *a4
+      security: *a5
       parameters:
         - schema:
             type: string
@@ -2488,7 +3027,7 @@ paths:
           in: path
       responses:
         "200":
-          description: Événement DLQ remis en file
+          description: DLQ event requeued for delivery
           content:
             application/json:
               schema:
@@ -2512,7 +3051,7 @@ paths:
     get:
       tags:
         - Observability
-      security: *a4
+      security: *a5
       parameters:
         - schema:
             type: integer
@@ -2555,7 +3094,7 @@ paths:
           in: query
       responses:
         "200":
-          description: Historique paginé des messages
+          description: Paginated message history
           content:
             application/json:
               schema:
@@ -2586,7 +3125,7 @@ paths:
     get:
       tags:
         - Observability
-      security: *a4
+      security: *a5
       parameters:
         - schema:
             type: integer
@@ -2629,7 +3168,7 @@ paths:
           in: query
       responses:
         "200":
-          description: Journal d’audit administratif
+          description: Administrative audit log
           content:
             application/json:
               schema:
@@ -2660,10 +3199,10 @@ paths:
     get:
       tags:
         - Observability
-      security: *a4
+      security: *a5
       responses:
         "200":
-          description: Métriques agrégées 24h
+          description: 24h aggregated metrics summary
           content:
             application/json:
               schema:
@@ -2687,12 +3226,12 @@ paths:
     get:
       tags:
         - Observability
-      security: *a4
+      security: *a5
       responses:
         "200":
-          description: Flux SSE événements temps réel
+          description: Real-time live events SSE stream
         "401":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -2703,13 +3242,13 @@ paths:
         - Observability
       responses:
         "200":
-          description: Sonde de santé API, base PostgreSQL et Redis
+          description: API, PostgreSQL, and Redis health probe
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
         "503":
-          description: Erreur normalisée
+          description: Canonical error response
           content:
             application/json:
               schema:
@@ -2734,7 +3273,7 @@ paths:
           in: query
       responses:
         "200":
-          description: Liste des quotas (app × session)
+          description: List quotas (app x session)
           content:
             application/json:
               schema:

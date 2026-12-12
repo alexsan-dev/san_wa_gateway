@@ -2,6 +2,7 @@
 
 import { CreateSessionRequestSchema, WaSessionDtoSchema } from '@san/contracts';
 import { useState, type FormEvent } from 'react';
+import { useI18n } from '../../i18n/i18n-context';
 import { apiMutateSuccess } from '../../lib/api-client';
 
 export function CreateSessionForm({
@@ -11,6 +12,7 @@ export function CreateSessionForm({
   readonly onCreated: () => Promise<void>;
   readonly onError: (err: Error) => void;
 }) {
+  const { t } = useI18n();
   const [label, setLabel] = useState('');
   const [providerSessionName, setProviderSessionName] = useState('');
   const [proxyUrl, setProxyUrl] = useState('');
@@ -24,7 +26,7 @@ export function CreateSessionForm({
       ...(proxyUrl.trim() ? { proxyUrl: proxyUrl.trim() } : {}),
     });
     if (!payload.success) {
-      onError(new Error(payload.error.issues[0]?.message ?? 'Données session invalides'));
+      onError(new Error(payload.error.issues[0]?.message ?? t.sessions.form.invalidError));
       return;
     }
     try {
@@ -43,33 +45,33 @@ export function CreateSessionForm({
       <input
         type="text"
         required
-        aria-label="Nom de session"
+        aria-label={t.sessions.form.labelAria}
         value={label}
         onChange={(e) => setLabel(e.target.value)}
-        placeholder="Ex: Numéro Boutique Principal"
+        placeholder={t.sessions.form.labelPlaceholder}
         className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 text-xs text-on-surface"
       />
       <input
         type="text"
-        aria-label="Identifiant session WAHA"
+        aria-label={t.sessions.form.providerAria}
         value={providerSessionName}
         onChange={(e) => setProviderSessionName(e.target.value)}
-        placeholder="default (WAHA Core) ou vide = auto"
+        placeholder={t.sessions.form.providerPlaceholder}
         className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 font-mono text-xs text-on-surface"
       />
       <input
         type="url"
-        aria-label="Proxy sticky optionnel"
+        aria-label={t.sessions.form.proxyAria}
         value={proxyUrl}
         onChange={(e) => setProxyUrl(e.target.value)}
-        placeholder="http://user:pass@isp-proxy:port (optionnel)"
+        placeholder={t.sessions.form.proxyPlaceholder}
         className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 font-mono text-xs text-on-surface"
       />
       <button
         type="submit"
         className="inline-flex min-h-12 items-center justify-center rounded-sm bg-primary px-4 text-xs font-bold text-on-primary hover:bg-primary-hover"
       >
-        + Nouvelle Session
+        {t.sessions.form.submit}
       </button>
     </form>
   );

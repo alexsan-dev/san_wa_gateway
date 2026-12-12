@@ -18,3 +18,4 @@ design
 *.log
 .DS_Store
 Thumbs.db
+infra/docker/pnpm-lock.snapshot.yaml

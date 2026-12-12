@@ -76,7 +76,7 @@ export class AppsService {
         .returning();
 
       if (!row) {
-        throw new AppError('INTERNAL_SERVER_ERROR', 'Impossible de créer l’application.');
+        throw new AppError('INTERNAL_SERVER_ERROR', 'Failed to create application.');
       }
 
       await trx.insert(schema.auditLogs).values({
@@ -97,7 +97,7 @@ export class AppsService {
   async getAppById(appId: string): Promise<AppDto> {
     const rows = await this.db.select().from(schema.apps).where(eq(schema.apps.id, appId)).limit(1);
     const found = rows[0];
-    if (!found) throw new AppError('RESOURCE_NOT_FOUND', 'Application introuvable.');
+    if (!found) throw new AppError('RESOURCE_NOT_FOUND', 'Application not found.');
     return toAppDto(found);
   }
 
@@ -121,7 +121,7 @@ export class AppsService {
         .set(patch)
         .where(eq(schema.apps.id, appId))
         .returning();
-      if (!row) throw new AppError('RESOURCE_NOT_FOUND', 'Application introuvable.');
+      if (!row) throw new AppError('RESOURCE_NOT_FOUND', 'Application not found.');
 
       await trx.insert(schema.auditLogs).values({
         actorType: 'admin',
@@ -179,7 +179,7 @@ export class AppsService {
           scopes: input.scopes,
         })
         .returning();
-      if (!row) throw new AppError('INTERNAL_SERVER_ERROR', 'Création clé API échouée.');
+      if (!row) throw new AppError('INTERNAL_SERVER_ERROR', 'Failed to create API key.');
 
       await trx.insert(schema.auditLogs).values({
         actorType: 'admin',
@@ -209,7 +209,7 @@ export class AppsService {
         .set({ revokedAt: now })
         .where(and(eq(schema.apiKeys.id, keyId), eq(schema.apiKeys.appId, appId)))
         .returning();
-      if (!row) throw new AppError('RESOURCE_NOT_FOUND', 'Clé API introuvable pour cette application.');
+      if (!row) throw new AppError('RESOURCE_NOT_FOUND', 'API key not found for this application.');
 
       await trx.insert(schema.auditLogs).values({
         actorType: 'admin',

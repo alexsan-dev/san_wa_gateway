@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createWhatsAppProvider } from './infrastructure/adapters/whatsapp/driver.factory.js';
 import { loadEnv } from './infrastructure/config/env.js';
 import { createDb, createDbPool } from './infrastructure/db/client.js';
+import { waitForBackingServices } from './infrastructure/db/startup-retry.js';
 import { QueueManager } from './infrastructure/queue/queues.js';
 import { createRedisClient } from './infrastructure/redis/client.js';
 import { buildApp } from './interfaces/http/app.js';
@@ -12,6 +13,9 @@ export async function startApiServer(): Promise<void> {
   const pool = createDbPool(env.DATABASE_URL);
   const db = createDb(pool);
   const redis = createRedisClient(env.REDIS_URL);
+
+  await waitForBackingServices(pool, redis, { label: 'api' });
+
   const queueManager = new QueueManager(env.REDIS_URL);
   const waProvider = createWhatsAppProvider(env.WA_DRIVER, env);
 

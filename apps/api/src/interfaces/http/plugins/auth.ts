@@ -24,7 +24,7 @@ export function buildRequireAdmin(db: DbClient) {
   return async function requireAdmin(req: FastifyRequest): Promise<void> {
     const rawCookie = req.cookies?.[ADMIN_SESSION_COOKIE];
     if (!rawCookie || rawCookie.length < 32) {
-      throw new AppError('UNAUTHORIZED', 'Session administrateur requise.');
+      throw new AppError('UNAUTHORIZED', 'Administrator session required.');
     }
 
     const tokenHash = sha256Hex(rawCookie);
@@ -33,10 +33,12 @@ export function buildRequireAdmin(db: DbClient) {
     const rows = await db
       .select({
         sessionId: schema.adminSessions.id,
+        lastSeenAt: schema.adminSessions.lastSeenAt,
         adminUserId: schema.adminUsers.id,
         email: schema.adminUsers.email,
         role: schema.adminUsers.role,
         totpEnabled: schema.adminUsers.totpEnabled,
+        passwordChangedAt: schema.adminUsers.passwordChangedAt,
         createdAt: schema.adminUsers.createdAt,
       })
       .from(schema.adminSessions)
@@ -52,10 +54,26 @@ export function buildRequireAdmin(db: DbClient) {
 
     const found = rows[0];
     if (!found) {
-      throw new AppError('UNAUTHORIZED', 'Session administrateur expirée ou révoquée.');
+      throw new AppError('UNAUTHORIZED', 'Administrator session expired or revoked.');
     }
 
-    req.adminUser = found;
+    if (!found.lastSeenAt || now.getTime() - found.lastSeenAt.getTime() >= LAST_USED_TOUCH_INTERVAL_MS) {
+      void db
+        .update(schema.adminSessions)
+        .set({ lastSeenAt: now })
+        .where(eq(schema.adminSessions.id, found.sessionId))
+        .catch(() => {});
+    }
+
+    req.adminUser = {
+      sessionId: found.sessionId,
+      adminUserId: found.adminUserId,
+      email: found.email,
+      role: found.role,
+      totpEnabled: found.totpEnabled,
+      passwordChangedAt: found.passwordChangedAt ?? null,
+      createdAt: found.createdAt,
+    };
   };
 }
 
@@ -63,12 +81,12 @@ export function buildRequireApiKey(db: DbClient, requiredScope?: ApiKeyScope, re
   return async function requireApiKey(req: FastifyRequest): Promise<void> {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      throw new AppError('UNAUTHORIZED', 'En-tête Authorization Bearer requis.');
+      throw new AppError('UNAUTHORIZED', 'Authorization Bearer header required.');
     }
 
     const rawKey = authHeader.slice('Bearer '.length).trim();
     if (rawKey.length < 24) {
-      throw new AppError('UNAUTHORIZED', 'Clé API invalide.');
+      throw new AppError('UNAUTHORIZED', 'Invalid API key format.');
     }
 
     const keyHash = sha256Hex(rawKey);
@@ -98,7 +116,7 @@ export function buildRequireApiKey(db: DbClient, requiredScope?: ApiKeyScope, re
 
       match = rows[0];
       if (!match) {
-        throw new AppError('UNAUTHORIZED', 'Clé API introuvable ou révoquée.');
+        throw new AppError('UNAUTHORIZED', 'API key not found or revoked.');
       }
       if (redis && match.appStatus === 'active') {
         await redis.set(cacheKey, JSON.stringify(match), 'EX', API_KEY_CACHE_TTL_SECONDS);
@@ -106,12 +124,12 @@ export function buildRequireApiKey(db: DbClient, requiredScope?: ApiKeyScope, re
     }
 
     if (match.appStatus !== 'active') {
-      throw new AppError('FORBIDDEN', 'Application suspendue.');
+      throw new AppError('FORBIDDEN', 'Application is suspended.');
     }
 
     const scopes = match.scopes as ApiKeyScope[];
     if (requiredScope && !scopes.includes(requiredScope)) {
-      throw new AppError('FORBIDDEN', `Scope manquant: ${requiredScope}`);
+      throw new AppError('FORBIDDEN', `Missing required scope: ${requiredScope}`);
     }
 
     const nowMs = Date.now();
@@ -138,13 +156,13 @@ export function buildRequirePairingSession(redis: Redis) {
   return async function requirePairingSession(req: FastifyRequest): Promise<void> {
     const rawCookie = req.cookies?.[PAIRING_SESSION_COOKIE];
     if (!rawCookie || rawCookie.length < 32) {
-      throw new AppError('UNAUTHORIZED', 'Session d’appairage QR absente.');
+      throw new AppError('UNAUTHORIZED', 'QR pairing session missing.');
     }
 
     const sessionHash = sha256Hex(rawCookie);
     const serialized = await redis.get(`pair:sess:${sessionHash}`);
     if (!serialized) {
-      throw new AppError('PAIRING_TOKEN_EXPIRED', 'Session d’appairage expirée ou fermée.');
+      throw new AppError('PAIRING_TOKEN_EXPIRED', 'QR pairing session expired or closed.');
     }
 
     const parsed = JSON.parse(serialized) as {
@@ -156,7 +174,7 @@ export function buildRequirePairingSession(redis: Redis) {
 
     const lockOwner = await redis.get(`pair:lock:${parsed.tokenId}`);
     if (!lockOwner || lockOwner !== parsed.viewerId) {
-      throw new AppError('PAIRING_ALREADY_CLAIMED', 'Verrou mono-spectateur perdu ou repris.');
+      throw new AppError('PAIRING_ALREADY_CLAIMED', 'Single-viewer lock lost or claimed elsewhere.');
     }
 
     req.pairingSession = parsed;

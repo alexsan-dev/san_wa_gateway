@@ -83,7 +83,7 @@ export function registerWebhooksDlqRoutes(
         .returning();
 
       if (!row) {
-        throw new AppError('RESOURCE_NOT_FOUND', 'Événement DLQ introuvable.');
+        throw new AppError('RESOURCE_NOT_FOUND', 'DLQ event not found.');
       }
 
       await trx.insert(schema.auditLogs).values({

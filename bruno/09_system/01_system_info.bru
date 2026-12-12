@@ -1,0 +1,24 @@
+meta {
+  name: Get System Info
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/system/info
+  body: none
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.success: eq true
+  res.body.data.version: isDefined
+  res.body.data.waDriver: isDefined
+  res.body.data.setupChecklist.totalSteps: eq 5
+  res.body.meta.request_id: isDefined
+}

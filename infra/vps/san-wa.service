@@ -8,8 +8,8 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/local/sbin/san-wa-deploy boot
-ExecStop=/usr/local/sbin/san-wa-deploy stop
+ExecStart=/usr/local/sbin/san-wa boot
+ExecStop=/usr/local/sbin/san-wa down
 TimeoutStartSec=900
 TimeoutStopSec=120
 

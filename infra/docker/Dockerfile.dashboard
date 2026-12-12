@@ -3,10 +3,10 @@ RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
 WORKDIR /app
 
 FROM base AS deps
-COPY pnpm-lock.yaml* pnpm-workspace.yaml package.json tsconfig.base.json ./
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
 COPY packages/contracts/package.json packages/contracts/
 COPY apps/dashboard/package.json apps/dashboard/
-RUN pnpm install --filter @san/dashboard... --frozen-lockfile || pnpm install --filter @san/dashboard...
+RUN pnpm install --filter @san/dashboard... --frozen-lockfile
 
 FROM deps AS builder
 ARG NEXT_PUBLIC_API_URL=""

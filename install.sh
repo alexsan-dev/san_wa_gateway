@@ -1,0 +1,518 @@
+#!/usr/bin/env bash
+# SAN WhatsApp Gateway — Production-First Server Installer (`./install.sh`)
+# Run directly on your Linux server (as root or via sudo) to install, configure,
+# start, migrate, and seed SAN WhatsApp Gateway in under 5 minutes.
+set -euo pipefail
+IFS=$'\n\t'
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ASSETS_DIR="${ROOT_DIR}/infra/vps"
+TEMPLATES_DIR="${ROOT_DIR}/infra/proxy-templates"
+ENV_TEMPLATE="${ROOT_DIR}/.env.production.example"
+
+DOMAIN=""
+VHOST_USER=""
+DEPLOY_USER="san-wa"
+APP_DIR=""
+PROXY_PORT="3000"
+PROXY_MODE="existing"
+TLS_EMAIL=""
+DB_MODE="bundled"
+EXTERNAL_DATABASE_URL=""
+REDIS_MODE="bundled"
+EXTERNAL_REDIS_URL=""
+BUILD_MODE="ghcr"
+ADMIN_EMAIL=""
+ADMIN_PASSWORD=""
+INSTALL_DOCKER=1
+SKIP_START=0
+RESET_ENV=0
+NON_INTERACTIVE=0
+DRY_RUN=0
+KEEP_RELEASES="5"
+BACKUP_RETENTION_DAYS="7"
+
+GENERATED_ADMIN_PASSWORD=""
+TLS_STATUS="skipped (existing reverse proxy)"
+
+log() { printf '[install] %s\n' "$*"; }
+warn() { printf '[install] WARNING: %s\n' "$*" >&2; }
+die() { printf '[install] ERROR: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+  cat <<'EOF'
+Usage:
+  sudo npx @alexsan-dev/san-wa-gateway [OPTIONS]
+  sudo ./install.sh [OPTIONS]
+
+Server-First Installer for SAN WhatsApp Gateway.
+When launched with no flags on an interactive terminal, starts a guided wizard.
+
+Options:
+  --domain <fqdn>            Public HTTPS hostname (e.g. wa.example.com)
+  --vhost-user <user>        Mount inside an existing vhost user (e.g. CloudPanel user)
+  --deploy-user <user>       Dedicated service user when --vhost-user is not set (default: san-wa)
+  --app-dir <path>           Override install root (default: /opt/san-wa or /home/<vhost-user>/htdocs/<domain>)
+  --proxy-port <port>        Loopback port bound by container proxy (default: 3000)
+  --proxy-mode <mode>        existing | standalone (default: existing)
+  --tls-email <email>        Issue Let's Encrypt TLS certificate (standalone mode; requires DNS A/AAAA)
+  --db-mode <mode>           bundled | external (default: bundled)
+  --database-url <url>       External PostgreSQL connection string (when --db-mode external)
+  --redis-mode <mode>        bundled | external (default: bundled)
+  --redis-url <url>          External Redis connection string (when --redis-mode external)
+  --build-local              Build container images from source instead of pulling GHCR images
+  --admin-email <email>      Initial administrator email (default: admin@<domain>)
+  --admin-password <pass>    Initial administrator password (random 24-char generated if omitted)
+  --no-install-docker        Fail instead of installing Docker Engine automatically if missing
+  --reset-env                Backup existing shared/.env and write a fresh configuration
+  --skip-start               Install host config, wrapper, and secrets without starting containers
+  --non-interactive          Fail instead of prompting if required options are missing
+  --dry-run                  Validate inputs and print generated config/plan without modifying system
+  -h, --help                 Show this help message
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --domain) DOMAIN="${2:-}"; shift 2 ;;
+    --vhost-user) VHOST_USER="${2:-}"; shift 2 ;;
+    --deploy-user) DEPLOY_USER="${2:-}"; shift 2 ;;
+    --app-dir) APP_DIR="${2:-}"; shift 2 ;;
+    --proxy-port) PROXY_PORT="${2:-}"; shift 2 ;;
+    --proxy-mode) PROXY_MODE="${2:-}"; shift 2 ;;
+    --tls-email) TLS_EMAIL="${2:-}"; shift 2 ;;
+    --db-mode) DB_MODE="${2:-}"; shift 2 ;;
+    --database-url) EXTERNAL_DATABASE_URL="${2:-}"; shift 2 ;;
+    --redis-mode) REDIS_MODE="${2:-}"; shift 2 ;;
+    --redis-url) EXTERNAL_REDIS_URL="${2:-}"; shift 2 ;;
+    --build-local) BUILD_MODE="local"; shift ;;
+    --admin-email) ADMIN_EMAIL="${2:-}"; shift 2 ;;
+    --admin-password) ADMIN_PASSWORD="${2:-}"; shift 2 ;;
+    --no-install-docker) INSTALL_DOCKER=0; shift ;;
+    --reset-env) RESET_ENV=1; shift ;;
+    --skip-start) SKIP_START=1; shift ;;
+    --non-interactive) NON_INTERACTIVE=1; shift ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "Unknown option: $1" ;;
+  esac
+done
+
+prompt_default() {
+  local label="$1" default_val="$2" var_name="$3" input=""
+  if [[ -n "${default_val}" ]]; then
+    read -r -p "${label} [${default_val}]: " input
+    printf -v "${var_name}" '%s' "${input:-${default_val}}"
+  else
+    read -r -p "${label}: " input
+    printf -v "${var_name}" '%s' "${input}"
+  fi
+}
+
+if [[ "${NON_INTERACTIVE}" -eq 0 && -t 0 && -z "${DOMAIN}" ]]; then
+  echo "=============================================================="
+  echo "  SAN WhatsApp Gateway - Production Server Installer"
+  echo "=============================================================="
+  echo ""
+  while [[ -z "${DOMAIN}" ]]; do
+    prompt_default "Public domain name (e.g. wa.example.com)" "" DOMAIN
+  done
+  prompt_default "Target vhost user (leave empty for standalone /opt/san-wa)" "" VHOST_USER
+  prompt_default "Reverse proxy mode (existing for CloudPanel/Caddy/Traefik, or standalone Nginx)" "existing" PROXY_MODE
+  if [[ "${PROXY_MODE}" == "standalone" ]]; then
+    prompt_default "Let's Encrypt TLS email (optional, requires active DNS A/AAAA)" "" TLS_EMAIL
+  fi
+  prompt_default "Loopback proxy port on 127.0.0.1" "3000" PROXY_PORT
+  prompt_default "PostgreSQL mode (bundled or external)" "bundled" DB_MODE
+  if [[ "${DB_MODE}" == "external" ]]; then
+    prompt_default "External PostgreSQL URL (postgresql://user:pass@host:5432/db)" "" EXTERNAL_DATABASE_URL
+  fi
+  prompt_default "Redis mode (bundled or external)" "bundled" REDIS_MODE
+  if [[ "${REDIS_MODE}" == "external" ]]; then
+    prompt_default "External Redis URL (redis://host:6379/2)" "" EXTERNAL_REDIS_URL
+  fi
+  prompt_default "Initial admin email" "admin@${DOMAIN}" ADMIN_EMAIL
+  local_build_choice="n"
+  read -r -p "Build containers locally from source instead of GHCR images? [y/N]: " local_build_choice
+  [[ "${local_build_choice}" =~ ^[Yy]$ ]] && BUILD_MODE="local"
+fi
+
+[[ -n "${DOMAIN}" ]] || { usage >&2; die "--domain is required."; }
+[[ "${DOMAIN}" =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid domain format: ${DOMAIN}"
+[[ "${PROXY_PORT}" =~ ^[0-9]+$ ]] && (( PROXY_PORT >= 1 && PROXY_PORT <= 65535 )) || die "Invalid --proxy-port: ${PROXY_PORT}"
+[[ "${PROXY_MODE}" == "existing" || "${PROXY_MODE}" == "standalone" ]] || die "--proxy-mode must be 'existing' or 'standalone'."
+[[ "${DB_MODE}" == "bundled" || "${DB_MODE}" == "external" ]] || die "--db-mode must be 'bundled' or 'external'."
+[[ "${REDIS_MODE}" == "bundled" || "${REDIS_MODE}" == "external" ]] || die "--redis-mode must be 'bundled' or 'external'."
+
+if [[ -n "${VHOST_USER}" ]]; then
+  DEPLOY_USER="${VHOST_USER}"
+  [[ "${DEPLOY_USER}" != "root" ]] || die "--vhost-user cannot be root."
+  if [[ -z "${APP_DIR}" ]]; then
+    APP_DIR="/home/${VHOST_USER}/htdocs/${DOMAIN}"
+  fi
+elif [[ -z "${APP_DIR}" ]]; then
+  APP_DIR="/opt/san-wa"
+fi
+
+[[ "${DEPLOY_USER}" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "Invalid user name: ${DEPLOY_USER}"
+[[ "${DEPLOY_USER}" != "root" ]] || die "Deploy user cannot be root."
+
+while [[ "${APP_DIR}" == */ && "${APP_DIR}" != "/" ]]; do
+  APP_DIR="${APP_DIR%/}"
+done
+[[ "${APP_DIR}" = /* && "${APP_DIR}" != "/" ]] || die "Invalid --app-dir: ${APP_DIR}"
+[[ "${APP_DIR}" =~ ^/[A-Za-z0-9._/-]+$ ]] || die "Unsupported characters in --app-dir: ${APP_DIR}"
+case "/${APP_DIR}/" in
+  */../*|*/./*) die "--app-dir must not contain '.' or '..'." ;;
+esac
+
+EMAIL_REGEX='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
+[[ -n "${ADMIN_EMAIL}" ]] || ADMIN_EMAIL="admin@${DOMAIN}"
+[[ "${ADMIN_EMAIL}" =~ ${EMAIL_REGEX} ]] || die "Invalid --admin-email: ${ADMIN_EMAIL}"
+if [[ -n "${TLS_EMAIL}" && ! "${TLS_EMAIL}" =~ ${EMAIL_REGEX} ]]; then
+  die "Invalid --tls-email: ${TLS_EMAIL}"
+fi
+if [[ "${DB_MODE}" == "external" && -z "${EXTERNAL_DATABASE_URL}" ]]; then
+  die "--database-url is required when --db-mode=external."
+fi
+if [[ "${REDIS_MODE}" == "external" && -z "${EXTERNAL_REDIS_URL}" ]]; then
+  die "--redis-url is required when --redis-mode=external."
+fi
+if [[ -n "${ADMIN_PASSWORD}" ]]; then
+  (( ${#ADMIN_PASSWORD} >= 12 )) || die "--admin-password must be at least 12 characters."
+fi
+
+[[ -f "${ENV_TEMPLATE}" ]] || die "Missing template: ${ENV_TEMPLATE}"
+[[ -f "${ASSETS_DIR}/san-wa" ]] || die "Missing CLI script: ${ASSETS_DIR}/san-wa"
+
+profiles=()
+[[ "${DB_MODE}" == "bundled" ]] && profiles+=("bundled-postgres")
+[[ "${REDIS_MODE}" == "bundled" ]] && profiles+=("bundled-redis")
+COMPOSE_PROFILES_VAL="$(IFS=,; echo "${profiles[*]}")"
+
+random_hex() {
+  local bytes="$1"
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -hex "${bytes}"
+  else
+    od -An -tx1 -N "${bytes}" /dev/urandom | tr -d ' \n'
+  fi
+}
+
+random_pass() {
+  if command -v openssl >/dev/null 2>&1; then
+    openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | cut -c1-24
+  else
+    random_hex 16
+  fi
+}
+
+POSTGRES_PASSWORD="$(random_hex 24)"
+WAHA_API_KEY="$(random_hex 24)"
+WAHA_WEBHOOK_SECRET="$(random_hex 32)"
+ENCRYPTION_KEY="$(random_hex 32)"
+if [[ -z "${ADMIN_PASSWORD}" ]]; then
+  ADMIN_PASSWORD="$(random_pass)"
+  GENERATED_ADMIN_PASSWORD="${ADMIN_PASSWORD}"
+fi
+
+if [[ "${DB_MODE}" == "bundled" ]]; then
+  DATABASE_URL_VAL="postgres://san_wa:${POSTGRES_PASSWORD}@postgres:5432/san_whatsapp_api"
+else
+  DATABASE_URL_VAL="${EXTERNAL_DATABASE_URL}"
+fi
+
+if [[ "${REDIS_MODE}" == "bundled" ]]; then
+  REDIS_URL_VAL="redis://redis:6379/2"
+else
+  REDIS_URL_VAL="${EXTERNAL_REDIS_URL}"
+fi
+
+REPO_URL=""
+if command -v git >/dev/null 2>&1 && [[ -d "${ROOT_DIR}/.git" ]]; then
+  REPO_URL="$(git -C "${ROOT_DIR}" remote get-url origin 2>/dev/null || true)"
+fi
+[[ -n "${REPO_URL}" ]] || REPO_URL="https://github.com/alexsan-dev/san_whatsapp_api.git"
+
+render_production_env() {
+  local out_file="$1"
+  COMPOSE_PROFILES_VAL="${COMPOSE_PROFILES_VAL}" \
+  POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
+  DATABASE_URL_VAL="${DATABASE_URL_VAL}" \
+  REDIS_URL_VAL="${REDIS_URL_VAL}" \
+  DOMAIN="${DOMAIN}" \
+  PROXY_PORT="${PROXY_PORT}" \
+  WAHA_API_KEY="${WAHA_API_KEY}" \
+  WAHA_WEBHOOK_SECRET="${WAHA_WEBHOOK_SECRET}" \
+  ENCRYPTION_KEY="${ENCRYPTION_KEY}" \
+  ADMIN_EMAIL="${ADMIN_EMAIL}" \
+  ADMIN_PASSWORD="${ADMIN_PASSWORD}" \
+  awk '
+    function sub_lit(str, find, repl,   pos) {
+      while ((pos = index(str, find)) > 0) {
+        str = substr(str, 1, pos - 1) repl substr(str, pos + length(find))
+      }
+      return str
+    }
+    {
+      line = $0
+      line = sub_lit(line, "__COMPOSE_PROFILES__", ENVIRON["COMPOSE_PROFILES_VAL"])
+      line = sub_lit(line, "__POSTGRES_PASSWORD__", ENVIRON["POSTGRES_PASSWORD"])
+      line = sub_lit(line, "__DATABASE_URL__", ENVIRON["DATABASE_URL_VAL"])
+      line = sub_lit(line, "__REDIS_URL__", ENVIRON["REDIS_URL_VAL"])
+      line = sub_lit(line, "__DOMAIN__", ENVIRON["DOMAIN"])
+      line = sub_lit(line, "__PROXY_PORT__", ENVIRON["PROXY_PORT"])
+      line = sub_lit(line, "__WAHA_API_KEY__", ENVIRON["WAHA_API_KEY"])
+      line = sub_lit(line, "__WAHA_WEBHOOK_SECRET__", ENVIRON["WAHA_WEBHOOK_SECRET"])
+      line = sub_lit(line, "__ENCRYPTION_KEY__", ENVIRON["ENCRYPTION_KEY"])
+      line = sub_lit(line, "__ADMIN_EMAIL__", ENVIRON["ADMIN_EMAIL"])
+      line = sub_lit(line, "__ADMIN_PASSWORD__", ENVIRON["ADMIN_PASSWORD"])
+      print line
+    }
+  ' "${ENV_TEMPLATE}" > "${out_file}"
+}
+
+render_san_wa_conf() {
+  local out_file="$1"
+  cat > "${out_file}" <<EOF
+SAN_WA_APP_DIR="${APP_DIR}"
+SAN_WA_DEPLOY_USER="${DEPLOY_USER}"
+SAN_WA_DOMAIN="${DOMAIN}"
+SAN_WA_PROJECT_NAME="san-whatsapp-gateway"
+SAN_WA_KEEP_RELEASES="${KEEP_RELEASES}"
+SAN_WA_BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS}"
+SAN_WA_HEALTH_TIMEOUT_SECONDS="180"
+SAN_WA_PROXY_PORT="${PROXY_PORT}"
+SAN_WA_PROXY_MODE="${PROXY_MODE}"
+SAN_WA_DB_MODE="${DB_MODE}"
+SAN_WA_REDIS_MODE="${REDIS_MODE}"
+SAN_WA_BUILD_MODE="${BUILD_MODE}"
+SAN_WA_REPO_URL="${REPO_URL}"
+EOF
+}
+
+if [[ "${DRY_RUN}" -eq 1 ]]; then
+  TMP_DRY="$(mktemp -d "${TMPDIR:-/tmp}/san-wa-install-dry.XXXXXX")"
+  trap 'rm -rf "${TMP_DRY}"' EXIT
+  render_production_env "${TMP_DRY}/.env"
+  render_san_wa_conf "${TMP_DRY}/san-wa.conf"
+  echo "[install] DRY RUN - no system files modified."
+  echo "  Domain           : https://${DOMAIN}"
+  echo "  Service User     : ${DEPLOY_USER} (${VHOST_USER:+existing vhost user}${VHOST_USER:-dedicated user})"
+  echo "  APP_DIR          : ${APP_DIR}"
+  echo "  Proxy Mode       : ${PROXY_MODE} (127.0.0.1:${PROXY_PORT})"
+  echo "  DB Mode          : ${DB_MODE}"
+  echo "  Redis Mode       : ${REDIS_MODE}"
+  echo "  Compose Profiles : ${COMPOSE_PROFILES_VAL:-<none - external DB/Redis>}"
+  echo "  Container Build  : ${BUILD_MODE}"
+  echo ""
+  echo "--- Rendered /etc/san-wa/san-wa.conf ---"
+  cat "${TMP_DRY}/san-wa.conf"
+  echo ""
+  echo "--- Rendered shared/.env (secrets redacted) ---"
+  sed -E 's/^(POSTGRES_PASSWORD|DATABASE_URL|REDIS_URL|WAHA_API_KEY|WAHA_WEBHOOK_SECRET|ENCRYPTION_KEY|ADMIN_SEED_PASSWORD)=.*$/\1=<redacted>/' "${TMP_DRY}/.env"
+  exit 0
+fi
+
+if [[ "${EUID}" -ne 0 ]]; then
+  if [[ "${SAN_WA_INVOKED_VIA:-}" == "npx" ]]; then
+    die "Live installation must run as root (use: sudo npx @alexsan-dev/san-wa-gateway ...)."
+  fi
+  die "Live installation must run as root (use: sudo ./install.sh ...)."
+fi
+command -v apt-get >/dev/null 2>&1 || die "Unsupported distribution: apt-get (Debian/Ubuntu) is required."
+
+install_packages() {
+  log "Installing system packages: $*"
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@"
+}
+
+for cmd in curl git sudo openssl tar ca-certificates; do
+  command -v "${cmd}" >/dev/null 2>&1 || install_packages "${cmd}"
+done
+
+if ! command -v docker >/dev/null 2>&1; then
+  if [[ "${INSTALL_DOCKER}" -eq 1 ]]; then
+    log "Installing Docker Engine from get.docker.com..."
+    curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
+    sh /tmp/get-docker.sh
+    rm -f /tmp/get-docker.sh
+  else
+    die "Docker is missing (and --no-install-docker was set)."
+  fi
+fi
+docker compose version >/dev/null 2>&1 || install_packages docker-compose-plugin
+docker compose version >/dev/null 2>&1 || die "Docker Compose v2 plugin is required."
+command -v systemctl >/dev/null 2>&1 && systemctl enable --now docker >/dev/null 2>&1 || true
+
+# Pre-flight external DB / Redis TCP check before mutating host config
+probe_tcp_url() {
+  local url="$1" default_port="$2" label="$3"
+  local hostport host port
+  hostport="$(printf '%s' "${url}" | sed -E 's#^[a-zA-Z0-9+.-]+://([^@/]+@)?([^/?#]+).*#\2#')"
+  host="${hostport%:*}"
+  port="${hostport##*:}"
+  [[ "${port}" =~ ^[0-9]+$ ]] || port="${default_port}"
+  log "Testing TCP connectivity to external ${label} (${host}:${port})..."
+  timeout 5 bash -c "</dev/tcp/${host}/${port}" >/dev/null 2>&1 \
+    || die "Cannot reach external ${label} at ${host}:${port}. Check firewall/pg_hba/URL (see docs/EXTERNAL_SERVICES.md)."
+}
+
+[[ "${DB_MODE}" == "external" ]] && probe_tcp_url "${DATABASE_URL_VAL}" "5432" "PostgreSQL"
+[[ "${REDIS_MODE}" == "external" ]] && probe_tcp_url "${REDIS_URL_VAL}" "6379" "Redis"
+
+if ! id -u "${DEPLOY_USER}" >/dev/null 2>&1; then
+  log "Creating user ${DEPLOY_USER}..."
+  useradd --create-home --shell /bin/bash "${DEPLOY_USER}"
+fi
+DEPLOY_GROUP="$(id -gn "${DEPLOY_USER}")"
+
+log "Preparing directory structure in ${APP_DIR}..."
+mkdir -p "${APP_DIR}"
+install -d -m 0750 -o "${DEPLOY_USER}" -g "${DEPLOY_GROUP}" "${APP_DIR}/releases"
+install -d -m 0700 -o "${DEPLOY_USER}" -g "${DEPLOY_GROUP}" \
+  "${APP_DIR}/shared" "${APP_DIR}/backups" "${APP_DIR}/backups/postgres"
+
+if [[ -f "${APP_DIR}/shared/.env" && "${RESET_ENV}" -eq 0 ]]; then
+  log "Preserving existing ${APP_DIR}/shared/.env (pass --reset-env to regenerate)."
+  chown "${DEPLOY_USER}:${DEPLOY_GROUP}" "${APP_DIR}/shared/.env"
+  chmod 600 "${APP_DIR}/shared/.env"
+  GENERATED_ADMIN_PASSWORD=""
+else
+  if [[ -f "${APP_DIR}/shared/.env" ]]; then
+    bak="${APP_DIR}/shared/.env.bak.$(date -u +%Y%m%d_%H%M%S)"
+    cp -a "${APP_DIR}/shared/.env" "${bak}"
+    chmod 600 "${bak}"
+    log "Backed up existing secrets to ${bak}"
+  fi
+  env_tmp="$(mktemp "${TMPDIR:-/tmp}/san-wa-env.XXXXXX")"
+  render_production_env "${env_tmp}"
+  install -m 0600 -o "${DEPLOY_USER}" -g "${DEPLOY_GROUP}" "${env_tmp}" "${APP_DIR}/shared/.env"
+  rm -f "${env_tmp}"
+  log "Wrote secrets to ${APP_DIR}/shared/.env (chmod 600)"
+fi
+
+log "Installing CLI /usr/local/sbin/san-wa, config, systemd unit, cron, and sudoers..."
+install -d -m 0750 /etc/san-wa
+conf_tmp="$(mktemp "${TMPDIR:-/tmp}/san-wa-conf.XXXXXX")"
+render_san_wa_conf "${conf_tmp}"
+install -o root -g root -m 0640 "${conf_tmp}" /etc/san-wa/san-wa.conf
+ln -sfn /etc/san-wa/san-wa.conf /etc/san-wa/gateway.conf
+rm -f "${conf_tmp}"
+
+install -o root -g root -m 0750 "${ASSETS_DIR}/san-wa" /usr/local/sbin/san-wa
+ln -sfn /usr/local/sbin/san-wa /usr/local/sbin/san-wa-deploy
+install -o root -g root -m 0644 "${ASSETS_DIR}/san-wa.service" /etc/systemd/system/san-wa.service
+install -o root -g root -m 0644 "${ASSETS_DIR}/san-wa-backup.cron" /etc/cron.d/san-wa-backup
+touch /var/log/san-wa-backup.log && chmod 600 /var/log/san-wa-backup.log
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload
+  systemctl enable san-wa.service >/dev/null
+fi
+
+cat > /etc/sudoers.d/san-wa <<EOF
+Defaults:${DEPLOY_USER} !requiretty
+${DEPLOY_USER} ALL=(root) NOPASSWD: /usr/local/sbin/san-wa app-dir, /usr/local/sbin/san-wa current-release, /usr/local/sbin/san-wa up *, /usr/local/sbin/san-wa down, /usr/local/sbin/san-wa stop, /usr/local/sbin/san-wa boot, /usr/local/sbin/san-wa restart, /usr/local/sbin/san-wa restart *, /usr/local/sbin/san-wa rollback, /usr/local/sbin/san-wa rollback *, /usr/local/sbin/san-wa status, /usr/local/sbin/san-wa logs, /usr/local/sbin/san-wa logs *, /usr/local/sbin/san-wa backup, /usr/local/sbin/san-wa seed, /usr/local/sbin/san-wa seed *, /usr/local/sbin/san-wa doctor, /usr/local/sbin/san-wa whats-new, /usr/local/sbin/san-wa-deploy app-dir, /usr/local/sbin/san-wa-deploy current-release, /usr/local/sbin/san-wa-deploy up *, /usr/local/sbin/san-wa-deploy down, /usr/local/sbin/san-wa-deploy stop, /usr/local/sbin/san-wa-deploy boot, /usr/local/sbin/san-wa-deploy restart, /usr/local/sbin/san-wa-deploy restart *, /usr/local/sbin/san-wa-deploy rollback, /usr/local/sbin/san-wa-deploy rollback *, /usr/local/sbin/san-wa-deploy status, /usr/local/sbin/san-wa-deploy logs, /usr/local/sbin/san-wa-deploy logs *, /usr/local/sbin/san-wa-deploy backup, /usr/local/sbin/san-wa-deploy seed, /usr/local/sbin/san-wa-deploy seed *, /usr/local/sbin/san-wa-deploy doctor, /usr/local/sbin/san-wa-deploy whats-new
+EOF
+chmod 0440 /etc/sudoers.d/san-wa
+visudo -cf /etc/sudoers.d/san-wa >/dev/null
+
+if [[ "${PROXY_MODE}" == "standalone" ]]; then
+  command -v nginx >/dev/null 2>&1 || install_packages nginx
+  log "Configuring standalone Nginx virtual host for ${DOMAIN}..."
+  nginx_tmp="$(mktemp)"
+  sed -e "s|__DOMAIN__|${DOMAIN}|g" -e "s|__PROXY_PORT__|${PROXY_PORT}|g" \
+    "${ASSETS_DIR}/nginx-site.conf.template" > "${nginx_tmp}"
+  if [[ -d /etc/nginx/sites-available && -d /etc/nginx/sites-enabled ]]; then
+    nginx_target="/etc/nginx/sites-available/${DOMAIN}.conf"
+    if [[ -f "${nginx_target}" ]]; then
+      install -d -m 0700 /root/nginx-backups
+      cp -a "${nginx_target}" "/root/nginx-backups/${DOMAIN}.conf.bak.$(date -u +%Y%m%d_%H%M%S)"
+    fi
+    install -o root -g root -m 0644 "${nginx_tmp}" "${nginx_target}"
+    ln -sfn "${nginx_target}" "/etc/nginx/sites-enabled/${DOMAIN}.conf"
+  else
+    nginx_target="/etc/nginx/conf.d/${DOMAIN}.conf"
+    if [[ -f "${nginx_target}" ]]; then
+      install -d -m 0700 /root/nginx-backups
+      cp -a "${nginx_target}" "/root/nginx-backups/${DOMAIN}.conf.bak.$(date -u +%Y%m%d_%H%M%S)"
+    fi
+    install -o root -g root -m 0644 "${nginx_tmp}" "${nginx_target}"
+  fi
+  rm -f "${nginx_tmp}"
+  nginx -t
+  command -v systemctl >/dev/null 2>&1 && systemctl reload nginx || true
+
+  if [[ -n "${TLS_EMAIL}" ]]; then
+    dns_ips="$(getent ahosts "${DOMAIN}" 2>/dev/null | awk '{print $1}' | sort -u || true)"
+    if [[ -z "${dns_ips}" ]]; then
+      TLS_STATUS="SKIPPED (DNS NXDOMAIN for ${DOMAIN})"
+      warn "DNS lookup for ${DOMAIN} returned no A/AAAA record (NXDOMAIN). Fix DNS, then run: sudo certbot --nginx -d ${DOMAIN} --redirect"
+    else
+      command -v certbot >/dev/null 2>&1 || install_packages certbot python3-certbot-nginx
+      if certbot --nginx -d "${DOMAIN}" --non-interactive --agree-tos --email "${TLS_EMAIL}" --redirect; then
+        TLS_STATUS="active (Let's Encrypt)"
+      else
+        TLS_STATUS="FAILED - run: sudo certbot --nginx -d ${DOMAIN} --redirect"
+        warn "Certbot failed for ${DOMAIN}. Fix DNS/firewall and run: sudo certbot --nginx -d ${DOMAIN} --redirect"
+      fi
+    fi
+  else
+    TLS_STATUS="not configured (run certbot --nginx -d ${DOMAIN})"
+  fi
+fi
+
+if [[ -d "${ROOT_DIR}/.git" && ! -d "${APP_DIR}/repo/.git" ]] && command -v git >/dev/null 2>&1; then
+  log "Mirroring git checkout to ${APP_DIR}/repo for future 'san-wa update' runs..."
+  git clone --no-hardlinks "${ROOT_DIR}" "${APP_DIR}/repo" >/dev/null 2>&1 || true
+  [[ -n "${REPO_URL}" && -d "${APP_DIR}/repo/.git" ]] && git -C "${APP_DIR}/repo" remote set-url origin "${REPO_URL}" || true
+fi
+
+RELEASE_ID="init_$(date -u +%Y%m%d_%H%M%S)"
+RELEASE_DIR="${APP_DIR}/releases/${RELEASE_ID}"
+log "Creating initial release ${RELEASE_DIR}..."
+mkdir -p "${RELEASE_DIR}"
+tar -C "${ROOT_DIR}" --exclude='.git' --exclude='node_modules' --exclude='.next' --exclude='dist' --exclude='.env' -cf - . \
+  | tar -C "${RELEASE_DIR}" -xf -
+if [[ ! -f "${RELEASE_DIR}/pnpm-lock.yaml" && -f "${RELEASE_DIR}/infra/docker/pnpm-lock.snapshot.yaml" ]]; then
+  cp "${RELEASE_DIR}/infra/docker/pnpm-lock.snapshot.yaml" "${RELEASE_DIR}/pnpm-lock.yaml"
+  rm -f "${RELEASE_DIR}/infra/docker/pnpm-lock.snapshot.yaml"
+fi
+chown -R "${DEPLOY_USER}:${DEPLOY_GROUP}" "${RELEASE_DIR}"
+ln -sfn "${APP_DIR}/shared/.env" "${RELEASE_DIR}/.env"
+
+if [[ "${SKIP_START}" -eq 0 ]]; then
+  up_flags=("${RELEASE_ID}")
+  [[ "${BUILD_MODE}" == "local" ]] && up_flags+=(--build-local)
+  /usr/local/sbin/san-wa up "${up_flags[@]}"
+  /usr/local/sbin/san-wa seed "${RELEASE_ID}"
+  /usr/local/sbin/san-wa doctor
+fi
+
+echo ""
+echo "=============================================================="
+echo "  SAN WhatsApp Gateway is installed!"
+echo "=============================================================="
+echo "  Dashboard URL  : https://${DOMAIN}"
+echo "  Install Dir    : ${APP_DIR}"
+echo "  Active Config  : /etc/san-wa/san-wa.conf"
+echo "  Secrets File   : ${APP_DIR}/shared/.env (chmod 600)"
+echo "  TLS Status     : ${TLS_STATUS}"
+if [[ -n "${GENERATED_ADMIN_PASSWORD}" ]]; then
+  echo ""
+  echo "  Initial Administrator Credentials (save & rotate on /settings):"
+  echo "    Email        : ${ADMIN_EMAIL}"
+  echo "    Password     : ${GENERATED_ADMIN_PASSWORD}"
+fi
+if [[ "${PROXY_MODE}" == "existing" ]]; then
+  echo ""
+  echo "  Reverse Proxy Action Required (existing proxy mode):"
+  echo "  Proxy https://${DOMAIN} -> http://127.0.0.1:${PROXY_PORT}"
+  echo "  Ready-to-paste CloudPanel snippet:"
+  sed "s/__PROXY_PORT__/${PROXY_PORT}/g" "${TEMPLATES_DIR}/cloudpanel-vhost-snippet.conf"
+fi
+echo ""
+echo "  Day-2 Operations:"
+echo "    sudo san-wa status | doctor | logs api 200 | update | backup | whats-new"
+echo "    sudo san-wa reset-password --disable-2fa   (break-glass recovery)"

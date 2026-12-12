@@ -38,7 +38,7 @@ describe('Isolated /pair QR Pairing Component', () => {
           success: true,
           data: {
             sessionId: '550e8400-e29b-41d4-a716-446655440000',
-            label: 'Boutique Principal',
+            label: 'Primary Support',
             status: 'pairing',
             expiresAt: new Date(Date.now() + 180_000).toISOString(),
           },
@@ -49,7 +49,7 @@ describe('Isolated /pair QR Pairing Component', () => {
 
     render(<QrPairingClient />);
 
-    await waitFor(() => expect(screen.getByText('Connecter Boutique Principal')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Connect Primary Support')).toBeInTheDocument());
     expect(window.location.hash).toBe('');
     expect(FakeEventSource.instances).toHaveLength(1);
 
@@ -58,14 +58,14 @@ describe('Isolated /pair QR Pairing Component', () => {
       qrRaw: '2@TEST_QR_PAYLOAD',
       expiresAt: new Date(Date.now() + 180_000).toISOString(),
     });
-    await waitFor(() => expect(screen.getByAltText('QR Code WhatsApp')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByAltText('WhatsApp QR Code')).toBeInTheDocument());
 
     FakeEventSource.instances[0]!.emit('open', {
       type: 'open',
       phoneE164: '+33655443322',
       connectedAt: new Date().toISOString(),
     });
-    await waitFor(() => expect(screen.getByText('WhatsApp connecté avec succès')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('WhatsApp connected successfully')).toBeInTheDocument());
     expect(screen.getByText('+33655443322')).toBeInTheDocument();
   });
 
@@ -81,7 +81,7 @@ describe('Isolated /pair QR Pairing Component', () => {
             success: false,
             error: {
               code: 'PAIRING_ALREADY_CLAIMED',
-              message: 'Ce lien QR est déjà ouvert ailleurs.',
+              message: 'This QR pairing link is already open elsewhere.',
             },
             meta: { timestamp: new Date().toISOString(), request_id: 'req-2' },
           }),
@@ -90,7 +90,7 @@ describe('Isolated /pair QR Pairing Component', () => {
 
     render(<QrPairingClient />);
     await waitFor(() =>
-      expect(screen.getByText('Lien déjà ouvert dans un autre navigateur')).toBeInTheDocument()
+      expect(screen.getByText('Link already open in another browser')).toBeInTheDocument()
     );
   });
 });

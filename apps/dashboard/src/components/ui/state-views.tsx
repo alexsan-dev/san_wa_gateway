@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { useI18n } from '../../i18n/i18n-context';
 
 export function StatusBadge({
   status,
@@ -9,6 +10,7 @@ export function StatusBadge({
   readonly status: 'active' | 'pairing' | 'timelock_463' | 'paused' | 'disconnected' | 'dlq' | string;
   readonly label?: string;
 }) {
+  const { t } = useI18n();
   const tone =
     status === 'active' || status === 'delivered' || status === 'sent'
       ? 'border-success/50 bg-success/15 text-on-surface [&>span]:bg-success'
@@ -20,21 +22,25 @@ export function StatusBadge({
             ? 'border-warning/50 bg-warning/15 text-on-surface [&>span]:bg-warning'
             : 'border-border bg-surface text-on-surface [&>span]:bg-on-surface-muted';
 
+  const statusMap = t.common.statusLabels as Record<string, string>;
+  const resolvedLabel = label ?? statusMap[status] ?? status;
+
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums ${tone}`}
     >
       <span className="h-2 w-2 rounded-full" aria-hidden="true" />
-      {label ?? status}
+      {resolvedLabel}
     </span>
   );
 }
 
 export function ColdSkeletonRows({ rows = 4 }: { readonly rows?: number }) {
+  const { t } = useI18n();
   return (
     <div
       role="status"
-      aria-label="Chargement initial"
+      aria-label={t.common.states.loadingAria}
       className="space-y-3 rounded-md border border-border bg-surface p-4"
     >
       {Array.from({ length: rows }, (_, i) => (
@@ -57,6 +63,7 @@ export function RevalidatingPill({
   readonly isOffline?: boolean;
   readonly lastSyncedAt?: Date | null;
 }) {
+  const { t, formatTime } = useI18n();
   if (!isRevalidating && !isOffline) return null;
   if (isOffline) {
     return (
@@ -64,8 +71,8 @@ export function RevalidatingPill({
         role="status"
         className="inline-flex items-center gap-2 rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-xs font-medium text-warning tabular-nums"
       >
-        Hors ligne
-        {lastSyncedAt ? ` · synchro ${lastSyncedAt.toLocaleTimeString('fr-FR')}` : ''}
+        {t.common.states.offline}
+        {lastSyncedAt ? ` · ${t.common.states.syncedAt} ${formatTime(lastSyncedAt)}` : ''}
       </span>
     );
   }
@@ -74,7 +81,7 @@ export function RevalidatingPill({
       role="status"
       className="inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-xs font-medium text-accent"
     >
-      Actualisation…
+      {t.common.states.revalidating}
     </span>
   );
 }
@@ -104,6 +111,7 @@ export function ErrorBanner({
   readonly error: Error | null;
   readonly onRetry?: () => void;
 }) {
+  const { t } = useI18n();
   if (!error) return null;
   return (
     <div
@@ -111,7 +119,7 @@ export function ErrorBanner({
       className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-error/50 bg-error/10 p-4 text-sm text-on-surface"
     >
       <div>
-        <p className="font-semibold text-error">Incident détecté</p>
+        <p className="font-semibold text-error">{t.common.states.errorTitle}</p>
         <p className="text-xs text-on-surface-muted">{error.message}</p>
       </div>
       {onRetry ? (
@@ -120,7 +128,7 @@ export function ErrorBanner({
           onClick={onRetry}
           className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-sm border border-error/50 bg-surface px-4 text-xs font-semibold text-on-surface hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
         >
-          Réessayer
+          {t.common.states.retry}
         </button>
       ) : null}
     </div>

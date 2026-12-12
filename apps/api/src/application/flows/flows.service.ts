@@ -78,7 +78,7 @@ export class FlowsService {
       .from(schema.apps)
       .where(eq(schema.apps.id, input.appId))
       .limit(1);
-    if (!appRows[0]) throw new AppError('RESOURCE_NOT_FOUND', 'Application introuvable.');
+    if (!appRows[0]) throw new AppError('RESOURCE_NOT_FOUND', 'Application not found.');
 
     if (input.sessionId) {
       const sessRows = await this.db
@@ -86,7 +86,7 @@ export class FlowsService {
         .from(schema.waSessions)
         .where(eq(schema.waSessions.id, input.sessionId))
         .limit(1);
-      if (!sessRows[0]) throw new AppError('RESOURCE_NOT_FOUND', 'Session WhatsApp introuvable.');
+      if (!sessRows[0]) throw new AppError('RESOURCE_NOT_FOUND', 'WhatsApp session not found.');
     }
 
     const result = await this.db.transaction(async (trx) => {
@@ -100,7 +100,7 @@ export class FlowsService {
           isEnabled: true,
         })
         .returning();
-      if (!flow) throw new AppError('INTERNAL_SERVER_ERROR', 'Impossible de créer le flow.');
+      if (!flow) throw new AppError('INTERNAL_SERVER_ERROR', 'Failed to create flow.');
 
       const [ver] = await trx
         .insert(schema.flowVersions)
@@ -134,7 +134,7 @@ export class FlowsService {
       .where(eq(schema.flows.id, flowId))
       .limit(1);
     const flow = flows[0];
-    if (!flow) throw new AppError('RESOURCE_NOT_FOUND', 'Flow introuvable.');
+    if (!flow) throw new AppError('RESOURCE_NOT_FOUND', 'Flow not found.');
 
     const versions = await this.db
       .select()
@@ -156,7 +156,7 @@ export class FlowsService {
       .from(schema.flows)
       .where(eq(schema.flows.id, flowId))
       .limit(1);
-    if (!existing[0]) throw new AppError('RESOURCE_NOT_FOUND', 'Flow introuvable.');
+    if (!existing[0]) throw new AppError('RESOURCE_NOT_FOUND', 'Flow not found.');
 
     const createdVer = await this.db.transaction(async (trx) => {
       const vers = await trx
@@ -175,7 +175,7 @@ export class FlowsService {
           definition: input.definition as unknown as Record<string, unknown>,
         })
         .returning();
-      if (!ver) throw new AppError('INTERNAL_SERVER_ERROR', 'Impossible de publier la version.');
+      if (!ver) throw new AppError('INTERNAL_SERVER_ERROR', 'Failed to publish flow version.');
 
       if (input.activate) {
         await trx
@@ -212,7 +212,7 @@ export class FlowsService {
         .set({ isEnabled: input.isEnabled })
         .where(eq(schema.flows.id, flowId))
         .returning();
-      if (!row) throw new AppError('RESOURCE_NOT_FOUND', 'Flow introuvable.');
+      if (!row) throw new AppError('RESOURCE_NOT_FOUND', 'Flow not found.');
 
       await trx.insert(schema.auditLogs).values({
         actorType: 'admin',

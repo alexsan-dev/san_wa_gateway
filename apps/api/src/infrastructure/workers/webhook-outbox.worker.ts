@@ -102,7 +102,7 @@ export class WebhookOutboxWorker {
       .limit(1);
     const app = appRows[0];
     if (!app || !app.webhookUrl) {
-      await this.markDlq(ev.id, ev.appId, ev.attempts + 1, 'Webhook URL non configurée');
+      await this.markDlq(ev.id, ev.appId, ev.attempts + 1, 'Webhook URL is not configured');
       return;
     }
 

@@ -90,7 +90,7 @@ export function registerPairingRoutes(
     const session = sessionRows[0];
 
     if (!session) {
-      writeSse(reply.raw, { type: 'error', code: 'RESOURCE_NOT_FOUND', message: 'Session introuvable' });
+      writeSse(reply.raw, { type: 'error', code: 'RESOURCE_NOT_FOUND', message: 'Session not found.' });
       reply.raw.end();
       return;
     }
@@ -110,7 +110,7 @@ export function registerPairingRoutes(
         .limit(1);
       const tok = tokenRows[0];
       if (!tok || tok.revokedAt || tok.expiresAt.getTime() <= Date.now()) {
-        writeSse(reply.raw, { type: 'expired', reason: 'Lien QR expiré ou révoqué.' });
+        writeSse(reply.raw, { type: 'expired', reason: 'QR pairing link expired or revoked.' });
         return true;
       }
 
@@ -119,7 +119,7 @@ export function registerPairingRoutes(
         writeSse(reply.raw, {
           type: 'error',
           code: 'SESSION_TIMELOCK_463',
-          message: 'Timelock WhatsApp 463 détecté.',
+          message: 'WhatsApp 463 timelock detected.',
         });
         return true;
       }

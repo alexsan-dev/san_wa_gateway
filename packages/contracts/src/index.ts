@@ -8,4 +8,5 @@ export * from './schemas/messages.js';
 export * from './schemas/flows.js';
 export * from './schemas/webhooks.js';
 export * from './schemas/logs.js';
+export * from './schemas/system.js';
 export { buildOpenApiDocument, buildOpenApiYaml } from './openapi.js';

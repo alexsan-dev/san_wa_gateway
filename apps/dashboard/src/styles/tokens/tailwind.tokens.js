@@ -1,7 +1,7 @@
 /**
- * EXTENSION DE THÈME TAILWIND CSS (san_*)
- * SOURCE : .agents/rules/BRAND.md
- * USAGE dans tailwind.config.js :
+ * TAILWIND CSS THEME EXTENSION (san_*)
+ * SOURCE: .agents/rules/BRAND.md
+ * USAGE in tailwind.config.js:
  *   import { tailwindThemeExtend } from './src/styles/tokens/tailwind.tokens.js';
  *   module.exports = { theme: { extend: tailwindThemeExtend } };
  */

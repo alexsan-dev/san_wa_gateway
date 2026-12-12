@@ -17,21 +17,16 @@ resolve_pg_bin() {
       return 0
     fi
   done < <(find /usr/lib/postgresql -mindepth 2 -maxdepth 2 -type d -name bin 2>/dev/null | sort -Vr)
-  echo "[local-pg] Erreur: binaires PostgreSQL (initdb/pg_ctl) introuvables." >&2
-  echo "[local-pg] Démarrez PostgreSQL via Docker : docker compose -f infra/docker-compose.dev.yml up -d" >&2
-  echo "[local-pg] Ou définissez PG_BIN=/chemin/vers/postgres/bin." >&2
+  echo "[local-pg] Error: PostgreSQL binaries (initdb/pg_ctl) not found." >&2
+  echo "[local-pg] Start PostgreSQL with Docker: docker compose -f infra/docker-compose.dev.yml up -d" >&2
+  echo "[local-pg] Or export PG_BIN=/path/to/postgres/bin." >&2
   exit 1
 }
 
 PG_BIN="$(resolve_pg_bin)"
 PSQL_BIN="${PG_BIN}/psql"
-if [ ! -x "${PSQL_BIN}" ]; then
-  PSQL_BIN="$(command -v psql || true)"
-fi
-[ -n "${PSQL_BIN}" ] || {
-  echo "[local-pg] Erreur: psql introuvable." >&2
-  exit 1
-}
+[ -x "${PSQL_BIN}" ] || PSQL_BIN="$(command -v psql || true)"
+[ -n "${PSQL_BIN}" ] || { echo "[local-pg] Error: psql not found." >&2; exit 1; }
 
 PGDATA="${PGDATA:-/tmp/san_wa_pgdata}"
 PGLOG="${PGLOG:-/tmp/san_wa_pg.log}"
@@ -42,7 +37,7 @@ PGPASS="san_wa_dev"
 
 ensure_init() {
   if [ ! -f "$PGDATA/PG_VERSION" ]; then
-    echo "[local-pg] Initialisation PostgreSQL local dans $PGDATA..."
+    echo "[local-pg] Initializing local PostgreSQL cluster in $PGDATA..."
     "$PG_BIN/initdb" -D "$PGDATA" -U "$PGUSER" --auth=trust --encoding=UTF8 --locale=C.UTF-8 >/dev/null
   fi
 }
@@ -54,7 +49,7 @@ ensure_dbs() {
   for db in san_whatsapp_api san_whatsapp_api_test; do
     exists=$("$PSQL_BIN" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${db}'")
     if [ "$exists" != "1" ]; then
-      echo "[local-pg] Création de la base $db..."
+      echo "[local-pg] Creating database $db..."
       "$PSQL_BIN" -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE ${db};" >/dev/null
     fi
   done
@@ -64,20 +59,20 @@ case "${1:-status}" in
   start)
     ensure_init
     if ! "$PG_BIN/pg_ctl" -D "$PGDATA" status >/dev/null 2>&1; then
-      echo "[local-pg] Démarrage PostgreSQL sur ${PGHOST}:${PGPORT}..."
+      echo "[local-pg] Starting PostgreSQL on ${PGHOST}:${PGPORT}..."
       "$PG_BIN/pg_ctl" -D "$PGDATA" -o "-p ${PGPORT} -k /tmp -h ${PGHOST}" -l "$PGLOG" -w start >/dev/null
     else
-      echo "[local-pg] Cluster déjà actif sur ${PGHOST}:${PGPORT}."
+      echo "[local-pg] Cluster already running on ${PGHOST}:${PGPORT}."
     fi
     ensure_dbs
-    echo "[local-pg] Prêt : postgres://${PGUSER}:${PGPASS}@${PGHOST}:${PGPORT}/san_whatsapp_api"
+    echo "[local-pg] Ready: postgres://${PGUSER}:${PGPASS}@${PGHOST}:${PGPORT}/san_whatsapp_api"
     ;;
   stop)
     if "$PG_BIN/pg_ctl" -D "$PGDATA" status >/dev/null 2>&1; then
       "$PG_BIN/pg_ctl" -D "$PGDATA" -m fast -w stop >/dev/null
-      echo "[local-pg] Arrêté."
+      echo "[local-pg] Stopped."
     else
-      echo "[local-pg] Déjà arrêté."
+      echo "[local-pg] Already stopped."
     fi
     ;;
   status)

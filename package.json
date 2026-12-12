@@ -1,21 +1,86 @@
 {
-  "name": "san-whatsapp-gateway",
-  "version": "0.1.0",
-  "private": true,
+  "name": "@alexsan-dev/san-wa-gateway",
+  "version": "0.2.1",
+  "description": "Production-first, self-hosted Multi-App WhatsApp Gateway (1 WhatsApp Number -> N Apps, Anti-Ban Queues, Hybrid FSM Flows & Server Installer CLI).",
   "license": "MIT",
+  "author": "Alexsan Dev <https://github.com/alexsan-dev>",
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "whatsapp",
+    "whatsapp-api",
+    "whatsapp-gateway",
+    "waha",
+    "self-hosted",
+    "multi-app",
+    "anti-ban",
+    "bullmq",
+    "cli",
+    "docker",
+    "2fa",
+    "totp"
+  ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/alexsan-dev/san_whatsapp_api.git"
+    "url": "git+https://github.com/alexsan-dev/san_whatsapp_api.git"
   },
   "homepage": "https://github.com/alexsan-dev/san_whatsapp_api#readme",
   "bugs": {
     "url": "https://github.com/alexsan-dev/san_whatsapp_api/issues"
   },
   "type": "module",
+  "bin": {
+    "san-wa-gateway": "bin/san-wa-gateway.mjs"
+  },
+  "files": [
+    "bin/",
+    "install.sh",
+    ".env.production.example",
+    "san-wa.conf.example",
+    ".dockerignore",
+    "infra/docker/pnpm-lock.snapshot.yaml",
+    "pnpm-workspace.yaml",
+    "tsconfig.base.json",
+    "CHANGELOG.md",
+    "LICENSE",
+    "README.md",
+    "SECURITY.md",
+    "infra/docker-compose.yml",
+    "infra/docker-compose.build.yml",
+    "infra/docker/",
+    "infra/nginx/",
+    "infra/proxy-templates/",
+    "infra/vps/",
+    "packages/contracts/package.json",
+    "packages/contracts/tsconfig.json",
+    "packages/contracts/tsconfig.build.json",
+    "packages/contracts/openapi.yaml",
+    "packages/contracts/src/",
+    "!packages/contracts/src/__tests__/",
+    "!packages/contracts/src/**/*.test.ts",
+    "apps/api/package.json",
+    "apps/api/tsconfig.json",
+    "apps/api/drizzle.config.cjs",
+    "apps/api/drizzle/",
+    "apps/api/src/",
+    "!apps/api/src/__tests__/",
+    "!apps/api/src/**/*.test.ts",
+    "apps/dashboard/package.json",
+    "apps/dashboard/tsconfig.json",
+    "apps/dashboard/next.config.ts",
+    "apps/dashboard/next-env.d.ts",
+    "apps/dashboard/postcss.config.mjs",
+    "apps/dashboard/public/",
+    "apps/dashboard/src/",
+    "!apps/dashboard/src/__tests__/",
+    "!apps/dashboard/src/**/*.test.ts",
+    "!apps/dashboard/src/**/*.test.tsx",
+    "!**/*.tsbuildinfo"
+  ],
   "packageManager": "pnpm@10.34.9",
   "engines": {
-    "node": ">=22.0.0",
-    "pnpm": ">=10.0.0"
+    "node": ">=18.0.0"
   },
   "scripts": {
     "typecheck": "pnpm -r typecheck",
@@ -24,7 +89,15 @@
     "build": "pnpm -r build",
     "fitness": "node infra/scripts/run-fitness.mjs",
     "contracts:generate": "pnpm --filter @san/contracts generate",
-    "bruno:test": "cd bruno && ../node_modules/.bin/bru run -r --env local"
+    "bruno:test": "cd bruno && ../node_modules/.bin/bru run -r --env local",
+    "verify:npm": "node infra/scripts/verify-npm-package.mjs",
+    "prepack": "node -e \"require('node:fs').copyFileSync('pnpm-lock.yaml', 'infra/docker/pnpm-lock.snapshot.yaml')\"",
+    "postpack": "node -e \"require('node:fs').rmSync('infra/docker/pnpm-lock.snapshot.yaml', { force: true })\"",
+    "prepublishOnly": "node infra/scripts/verify-npm-package.mjs",
+    "release:npm": "bash infra/scripts/release-npm.sh",
+    "release:patch": "bash infra/scripts/release-npm.sh --bump patch",
+    "release:minor": "bash infra/scripts/release-npm.sh --bump minor",
+    "release:major": "bash infra/scripts/release-npm.sh --bump major"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

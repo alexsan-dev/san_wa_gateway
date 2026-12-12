@@ -54,14 +54,14 @@ export class QuotasService {
       .from(schema.apps)
       .where(eq(schema.apps.id, appId))
       .limit(1);
-    if (!appRows[0]) throw new AppError('RESOURCE_NOT_FOUND', 'Application introuvable.');
+    if (!appRows[0]) throw new AppError('RESOURCE_NOT_FOUND', 'Application not found.');
 
     const sessions = await this.db
       .select({ id: schema.waSessions.id })
       .from(schema.waSessions)
       .where(eq(schema.waSessions.id, sessionId))
       .limit(1);
-    if (!sessions[0]) throw new AppError('RESOURCE_NOT_FOUND', 'Session WhatsApp introuvable.');
+    if (!sessions[0]) throw new AppError('RESOURCE_NOT_FOUND', 'WhatsApp session not found.');
 
     const day = utcDayBucket();
     const month = utcMonthBucket();
@@ -90,7 +90,7 @@ export class QuotasService {
         })
         .returning();
 
-      if (!saved) throw new AppError('INTERNAL_SERVER_ERROR', 'Impossible d’enregistrer le quota.');
+      if (!saved) throw new AppError('INTERNAL_SERVER_ERROR', 'Failed to save quota configuration.');
 
       await trx.insert(schema.auditLogs).values({
         actorType: 'admin',

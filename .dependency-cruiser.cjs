@@ -4,7 +4,7 @@ module.exports = {
     {
       name: 'no-circular',
       severity: 'error',
-      comment: 'Zéro dépendance circulaire autorisée.',
+      comment: 'Circular dependencies are forbidden.',
       from: {},
       to: {
         circular: true,
@@ -13,7 +13,7 @@ module.exports = {
     {
       name: 'domain-must-be-pure',
       severity: 'error',
-      comment: 'apps/api/src/domain/ doit rester 100 % pur (0 import infra, HTTP, DB, BullMQ ou SDK WhatsApp).',
+      comment: 'apps/api/src/domain/ must remain 100% pure (zero infra, HTTP, DB, BullMQ, or WhatsApp SDK imports).',
       from: {
         path: '^apps/api/src/domain/',
       },
@@ -27,7 +27,7 @@ module.exports = {
     {
       name: 'wa-adapters-isolated',
       severity: 'error',
-      comment: 'Aucun module hors adapters/whatsapp/ ne peut importer un adapter ou SDK WhatsApp concret.',
+      comment: 'No module outside adapters/whatsapp/ may import concrete WhatsApp adapters or SDKs.',
       from: {
         pathNot: '^apps/api/src/infrastructure/adapters/whatsapp/',
       },
@@ -41,7 +41,7 @@ module.exports = {
     {
       name: 'dashboard-isolated-from-api',
       severity: 'error',
-      comment: 'apps/dashboard ne doit jamais importer depuis apps/api (imports exclusifs depuis @san/contracts).',
+      comment: 'apps/dashboard must never import from apps/api (import shared types exclusively from @san/contracts).',
       from: {
         path: '^apps/dashboard/',
       },
@@ -52,7 +52,7 @@ module.exports = {
     {
       name: 'contracts-self-contained',
       severity: 'error',
-      comment: 'packages/contracts doit rester autonome sans importer apps/.',
+      comment: 'packages/contracts must remain self-contained without importing apps/.',
       from: {
         path: '^packages/contracts/',
       },

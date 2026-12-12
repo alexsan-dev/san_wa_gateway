@@ -11,6 +11,7 @@ import {
 } from '@san/contracts';
 import { useState, type FormEvent } from 'react';
 import { z } from 'zod';
+import { useI18n } from '../../i18n/i18n-context';
 import { apiGetPaginated, apiGetSuccess, apiMutateSuccess } from '../../lib/api-client';
 import { useSwrQuery } from '../../lib/use-swr-query';
 import { DashboardShell } from '../layout/dashboard-shell';
@@ -19,6 +20,7 @@ import { ApiKeysPanel } from './api-keys-panel';
 import { QuotaMatrix } from './quota-matrix';
 
 export function AppsClient() {
+  const { t } = useI18n();
   const [name, setName] = useState('');
   const [webhookUrl, setWebhookUrl] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
@@ -52,7 +54,7 @@ export function AppsClient() {
       ...(webhookSecret.trim() ? { webhookSecret: webhookSecret.trim() } : {}),
     });
     if (!parsed.success) {
-      setActionError(new Error(parsed.error.issues[0]?.message ?? 'Données app invalides'));
+      setActionError(new Error(parsed.error.issues[0]?.message ?? t.apps.form.invalidError));
       return;
     }
     try {
@@ -103,8 +105,8 @@ export function AppsClient() {
 
   return (
     <DashboardShell
-      title="Applications, Clés API & Quotas"
-      subtitle="Gouvernance multi-apps, secrets chiffrés AES-256-GCM et limites ACID par session."
+      title={t.apps.title}
+      subtitle={t.apps.subtitle}
       isRevalidating={appsQuery.isRevalidating || quotasQuery.isRevalidating}
       isOffline={appsQuery.isOffline}
       lastSyncedAt={appsQuery.lastSyncedAt}
@@ -115,33 +117,33 @@ export function AppsClient() {
         <input
           type="text"
           required
-          aria-label="Nom application"
+          aria-label={t.apps.form.nameAria}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Ex: Boutique Express"
+          placeholder={t.apps.form.namePlaceholder}
           className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 text-xs text-on-surface"
         />
         <input
           type="url"
-          aria-label="Webhook URL"
+          aria-label={t.apps.form.webhookUrlAria}
           value={webhookUrl}
           onChange={(e) => setWebhookUrl(e.target.value)}
-          placeholder="https://app.tld/webhook (optionnel)"
+          placeholder={t.apps.form.webhookUrlPlaceholder}
           className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 font-mono text-xs text-on-surface"
         />
         <input
           type="password"
-          aria-label="Secret HMAC Webhook"
+          aria-label={t.apps.form.webhookSecretAria}
           value={webhookSecret}
           onChange={(e) => setWebhookSecret(e.target.value)}
-          placeholder="Secret HMAC >= 16 car. (optionnel)"
+          placeholder={t.apps.form.webhookSecretPlaceholder}
           className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 text-xs text-on-surface"
         />
         <button
           type="submit"
           className="inline-flex min-h-12 items-center justify-center rounded-sm bg-primary px-4 text-xs font-bold text-on-primary"
         >
-          + Créer App
+          {t.apps.form.submit}
         </button>
       </form>
 
@@ -149,19 +151,19 @@ export function AppsClient() {
         <ColdSkeletonRows rows={3} />
       ) : apps.length === 0 ? (
         <EmptyStateView
-          title="Aucune application configurée"
-          description="Créez une application cliente pour émettre des clés API Bearer."
+          title={t.apps.emptyTitle}
+          description={t.apps.emptyDescription}
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
           <section className="space-y-2 rounded-md border border-border bg-surface p-4">
-            <h2 className="text-sm font-bold text-on-surface">Applications Enregistrées</h2>
+            <h2 className="text-sm font-bold text-on-surface">{t.apps.registeredTitle}</h2>
             <ul className="space-y-2">
               {apps.map((a) => (
                 <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border bg-surface-subtle p-3 text-xs">
                   <div>
                     <p className="font-semibold text-on-surface">{a.name}</p>
-                    <p className="font-mono text-on-surface-muted">{a.webhookUrl ?? 'Sans webhook'}</p>
+                    <p className="font-mono text-on-surface-muted">{a.webhookUrl ?? t.apps.noWebhook}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <StatusBadge status={a.status} />
@@ -170,7 +172,7 @@ export function AppsClient() {
                       onClick={() => setSelectedAppId(a.id)}
                       className="inline-flex min-h-12 items-center rounded-sm border border-border bg-surface px-3 text-xs font-semibold text-on-surface"
                     >
-                      Clés API
+                      {t.apps.selectKeysButton}
                     </button>
                   </div>
                 </li>

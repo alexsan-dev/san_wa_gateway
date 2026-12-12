@@ -1,0 +1,205 @@
+name: Publish npm Package (@alexsan-dev/san-wa-gateway)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Validate and run npm publish --dry-run without publishing'
+        required: false
+        type: boolean
+        default: false
+      dist_tag:
+        description: 'npm dist-tag (e.g. latest, next)'
+        required: false
+        type: string
+        default: latest
+      ignore_skip_actions:
+        description: 'Run even if SKIP_ACTIONS secret or variable is enabled'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  gate:
+    name: Check Workflow Toggle
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Evaluate SKIP_ACTIONS toggle
+        id: check
+        env:
+          SKIP_ACTIONS_SECRET: ${{ secrets.SKIP_ACTIONS }}
+          SKIP_ACTIONS_VAR: ${{ vars.SKIP_ACTIONS }}
+          IGNORE_SKIP: ${{ github.event_name == 'workflow_dispatch' && inputs.ignore_skip_actions || false }}
+        run: |
+          if [ "${IGNORE_SKIP}" = "true" ]; then
+            echo "::notice::ignore_skip_actions=true - proceeding despite SKIP_ACTIONS setting."
+            echo "run=proceed" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          RAW_VAL="${SKIP_ACTIONS_SECRET:-${SKIP_ACTIONS_VAR:-}}"
+          VAL="$(printf '%s' "${RAW_VAL}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [ "${VAL}" = "true" ] || [ "${VAL}" = "1" ] || [ "${VAL}" = "yes" ]; then
+            echo "::notice::SKIP_ACTIONS is enabled - skipping workflow jobs."
+            echo "run=halt" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=proceed" >> "$GITHUB_OUTPUT"
+          fi
+
+  publish_npm:
+    name: Verify & Publish npm Package
+    needs: gate
+    if: needs.gate.outputs.run == 'proceed'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine npm publishing authentication mode
+        id: check_auth
+        env:
+          HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+          TRUSTED_PUB_VAR: ${{ vars.NPM_TRUSTED_PUBLISHER }}
+          REPO_FULL_NAME: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+        run: |
+          TRUSTED_NORM="$(printf '%s' "${TRUSTED_PUB_VAR:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          IS_TRUSTED="false"
+          if [ "${TRUSTED_NORM}" = "true" ] || [ "${TRUSTED_NORM}" = "1" ] || [ "${TRUSTED_NORM}" = "yes" ]; then
+            IS_TRUSTED="true"
+          elif [ "${REPO_FULL_NAME}" = "alexsan-dev/san_whatsapp_api" ] && [ "${TRUSTED_NORM}" != "false" ] && [ "${TRUSTED_NORM}" != "0" ]; then
+            IS_TRUSTED="true"
+          fi
+
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth_mode=dry_run" >> "$GITHUB_OUTPUT"
+          elif [ "${IS_TRUSTED}" = "true" ] && [ "${HAS_NPM_TOKEN}" != "true" ]; then
+            echo "::notice::Using keyless npm Trusted Publishing (OIDC)."
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth_mode=oidc" >> "$GITHUB_OUTPUT"
+          elif [ "${HAS_NPM_TOKEN}" = "true" ]; then
+            echo "::notice::Using NPM_TOKEN secret authentication."
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "auth_mode=token" >> "$GITHUB_OUTPUT"
+          else
+            if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              echo "::error::No npm publishing auth enabled. Configure Trusted Publishing on npmjs.com (set vars.NPM_TRUSTED_PUBLISHER=true on forks), provide secrets.NPM_TOKEN, or run with dry_run=true."
+              exit 1
+            fi
+            echo "::notice::Neither npm Trusted Publishing nor NPM_TOKEN is enabled - skipping npm publish on this fork. See docs/CICD_OPTIONAL.md."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "auth_mode=none" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check_auth.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        if: steps.check_auth.outputs.enabled == 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 24
+        if: steps.check_auth.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: ${{ steps.check_auth.outputs.auth_mode == 'token' && 'https://registry.npmjs.org' || '' }}
+          cache: pnpm
+
+      - name: Ensure npm CLI >= 11.5.1 for Trusted Publishing
+        if: steps.check_auth.outputs.enabled == 'true'
+        env:
+          AUTH_MODE: ${{ steps.check_auth.outputs.auth_mode }}
+        run: |
+          node --version
+          NPM_VER="$(npm --version)"
+          echo "Initial npm version: ${NPM_VER}"
+          if [ "${AUTH_MODE}" = "oidc" ]; then
+            NEEDS_UPGRADE="$(node -e '
+              const [maj, min, pat] = process.argv[1].split(".").map((n) => parseInt(n, 10) || 0);
+              const ok = maj > 11 || (maj === 11 && (min > 5 || (min === 5 && pat >= 1)));
+              console.log(ok ? "false" : "true");
+            ' "${NPM_VER}")"
+            if [ "${NEEDS_UPGRADE}" = "true" ]; then
+              echo "::notice::Upgrading npm (${NPM_VER}) to >= 11.5.1 for OIDC Trusted Publishing..."
+              npm install -g npm@latest
+              echo "Upgraded npm version: $(npm --version)"
+            fi
+          fi
+
+      - name: Verify git tag matches package.json version
+        if: steps.check_auth.outputs.enabled == 'true'
+        run: |
+          PKG_NAME="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("package.json","utf8")).name)')"
+          PKG_VERSION="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("package.json","utf8")).version)')"
+          echo "PKG_NAME=${PKG_NAME}" >> "$GITHUB_ENV"
+          echo "PKG_VERSION=${PKG_VERSION}" >> "$GITHUB_ENV"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v${PKG_VERSION}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version v${PKG_VERSION}."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        if: steps.check_auth.outputs.enabled == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Build, lint, typecheck, and run fitness checks
+        if: steps.check_auth.outputs.enabled == 'true'
+        run: |
+          pnpm -r build
+          pnpm -r lint
+          pnpm -r typecheck
+          pnpm run fitness
+          node infra/scripts/verify-npm-package.mjs --skip-fitness
+
+      - name: Smoke-test packed tarball CLI
+        if: steps.check_auth.outputs.enabled == 'true'
+        run: |
+          mkdir -p /tmp/npm-smoke
+          TARBALL="$(npm pack --silent --pack-destination /tmp/npm-smoke | tail -n 1)"
+          tar -xzf "/tmp/npm-smoke/${TARBALL}" -C /tmp/npm-smoke
+          cmp -s pnpm-lock.yaml /tmp/npm-smoke/package/infra/docker/pnpm-lock.snapshot.yaml
+          node /tmp/npm-smoke/package/bin/san-wa-gateway.mjs --version
+          node /tmp/npm-smoke/package/bin/san-wa-gateway.mjs --dry-run \
+            --domain wa.example.com --vhost-user san-wa --proxy-mode existing \
+            --admin-email admin@example.com --non-interactive >/dev/null
+          rm -rf /tmp/npm-smoke
+
+      - name: Check if version is already published on npm
+        id: check_published
+        if: steps.check_auth.outputs.enabled == 'true'
+        run: |
+          if npm view "${PKG_NAME}@${PKG_VERSION}" version >/dev/null 2>&1; then
+            echo "::notice::${PKG_NAME}@${PKG_VERSION} is already published on npm."
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish package to npm (Dry Run)
+        if: steps.check_auth.outputs.enabled == 'true' && steps.check_auth.outputs.auth_mode == 'dry_run'
+        env:
+          DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dist_tag || 'latest' }}
+        run: npm publish --dry-run --access public --tag "${DIST_TAG}"
+
+      - name: Publish package to npm (Trusted Publishing OIDC)
+        if: steps.check_auth.outputs.enabled == 'true' && steps.check_auth.outputs.auth_mode == 'oidc' && steps.check_published.outputs.already_published != 'true'
+        env:
+          DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dist_tag || 'latest' }}
+        run: |
+          unset NODE_AUTH_TOKEN NPM_TOKEN || true
+          npm publish --access public --provenance --tag "${DIST_TAG}"
+
+      - name: Publish package to npm (Token Fallback)
+        if: steps.check_auth.outputs.enabled == 'true' && steps.check_auth.outputs.auth_mode == 'token' && steps.check_published.outputs.already_published != 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DIST_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.dist_tag || 'latest' }}
+        run: npm publish --access public --provenance --tag "${DIST_TAG}"

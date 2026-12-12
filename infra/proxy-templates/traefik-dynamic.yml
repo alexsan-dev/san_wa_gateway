@@ -1,0 +1,37 @@
+# Traefik v3 Dynamic File Provider Configuration for SAN WhatsApp Gateway.
+# Replace wa.example.com and 127.0.0.1:3000 with your domain and PROXY_BIND_PORT.
+
+http:
+  routers:
+    san-wa-internal-block:
+      rule: "Host(`wa.example.com`) && PathPrefix(`/internal/`)"
+      priority: 100
+      entryPoints:
+        - websecure
+      tls:
+        certResolver: letsencrypt
+      middlewares:
+        - san-wa-block-internal
+      service: san-wa-gateway
+
+    san-wa-main:
+      rule: "Host(`wa.example.com`)"
+      priority: 10
+      entryPoints:
+        - websecure
+      tls:
+        certResolver: letsencrypt
+      service: san-wa-gateway
+
+  middlewares:
+    san-wa-block-internal:
+      replacePath:
+        path: /__blocked__
+
+  services:
+    san-wa-gateway:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:3000"
+        responseForwarding:
+          flushInterval: "-1"

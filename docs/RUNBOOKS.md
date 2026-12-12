@@ -1,55 +1,57 @@
-# MANUEL D'EXPLOITATION & PROCÉDURES DE CRISE (RUNBOOKS)
+# Operations & Incident Response Runbooks (`docs/RUNBOOKS.md`)
 
-> **Règle Cardinale de Réversibilité :** Chaque procédure critique inclut son retour arrière immédiat (*Rollback Command*) exécutable en moins de 30 secondes. Zéro secret ni donnée d'infrastructure privée dans ce fichier.
+> **Core Reversibility Rule:** Every critical procedure includes an immediate rollback command executable in under 30 seconds. All examples use generic placeholders and never store real secrets or private hosts.
 
 ---
 
-## FICHE #01 : ÉCHEC OU RÉGRESSION APRÈS UN DÉPLOIEMENT
+## RUNBOOK #01: Deployment Failure or Functional Regression
 
-### Symptôme
-Le healthcheck `https://wa.example.com/health` renvoie `502`/`500` ou une régression fonctionnelle est observée après la mise en ligne d'une nouvelle release.
+### Symptom
+`https://wa.example.com/health` returns `502`/`500`, containers fail healthchecks after an upgrade, or a functional regression appears in production.
 
-### Rollback Immédiat (`< 30 s`)
-Le workflow GitHub Actions exécute ce rollback automatiquement en cas d'échec de la sonde santé. En manuel :
+### Immediate Rollback (`< 30s`)
 
 ```bash
-# Depuis votre machine locale (avec VPS_HOST & VPS_USER dans l'environnement ou .env.deploy) :
-./infra/scripts/deploy-vps.sh rollback
-./infra/scripts/deploy-vps.sh rollback 20261209_155458_abc1234   # release explicite
+# [Run on VPS as root / sudo]
+sudo san-wa rollback
+# Or roll back to an explicit release ID or GHCR image tag:
+sudo san-wa rollback <RELEASE_ID_OR_IMAGE_TAG>
 
-# Ou directement sur le VPS :
-ssh <deploy-user>@your-vps.example.com "sudo /usr/local/sbin/san-wa-deploy rollback"
-
-# Vérifier l'état et le healthcheck :
-./infra/scripts/deploy-vps.sh status
-./infra/scripts/deploy-vps.sh doctor
+# Verify service state and live healthcheck:
+sudo san-wa status
+sudo san-wa doctor
 curl -fsS https://wa.example.com/health
 ```
 
-> **Attention migrations :** le rollback rebascule le code et les images Docker, **pas** le schéma PostgreSQL. Les migrations doivent rester rétro-compatibles. Une migration destructive impose une restauration de dump (Fiche #02).
+If optional GitHub Actions CI/CD is enabled, the workflow invokes this rollback automatically when `/health` fails. You can also trigger it from a configured workstation:
+
+```bash
+# [Run on local workstation (optional CI/CD helper)]
+./infra/scripts/deploy-vps.sh rollback
+```
+
+> **Schema migration note:** `san-wa rollback` reverts application containers and code (`current` symlink), **not** PostgreSQL DDL schema changes. Database migrations must remain backwards-compatible; destructive changes require a dump restore (Runbook #02).
 
 ---
 
-## FICHE #02 : RESTAURATION BASE DE DONNÉES POSTGRESQL (DISASTER RECOVERY)
+## RUNBOOK #02: PostgreSQL Database Restore (Disaster Recovery)
 
-### Symptôme
-Corruption logique ou perte de données applicatives (`apps`, `api_keys`, `wa_sessions`, `flows`).
+### Symptom
+Logical data corruption, accidental deletion of `apps`, `api_keys`, `wa_sessions`, or `flows`, or recovery from a destructive schema change.
 
-### Procédure Sécurisée avec Validation Éphémère Préalable
+### Safe Restore Procedure with Ephemeral Verification
 
 ```bash
-# APP_DIR est affiché par: sudo /usr/local/sbin/san-wa-deploy app-dir
-APP_DIR="$(sudo /usr/local/sbin/san-wa-deploy app-dir)"
+# [Run on VPS as root / sudo]
+APP_DIR="$(sudo san-wa app-dir)"
 
-# 1. Lister les sauvegardes disponibles sur le VPS (en tant que root)
+# 1. List available backups and verify checksum
 ls -lh "${APP_DIR}/backups/postgres/"
-
-# 2. Vérifier l'intégrité du dump cible (checksum généré par le wrapper)
 cd "${APP_DIR}/backups/postgres"
-sha256sum -c "<FICHIER_A_RESTAURER>.dump.sha256"
+sha256sum -c "<BACKUP_FILE>.dump.sha256"
 
-# 3. Valider d'abord le dump dans un conteneur éphémère isolé
-DUMP="${APP_DIR}/backups/postgres/<FICHIER_A_RESTAURER>.dump"
+# 2. Optional: smoke-test restore in an isolated temporary container
+DUMP="${APP_DIR}/backups/postgres/<BACKUP_FILE>.dump"
 docker run -d --rm --name pg-verify \
   -e POSTGRES_USER=san_wa -e POSTGRES_PASSWORD=tmp -e POSTGRES_DB=san_whatsapp_api \
   postgres:16-alpine
@@ -58,178 +60,154 @@ docker exec -i pg-verify pg_restore -U san_wa -d san_whatsapp_api --clean --if-e
 docker exec pg-verify psql -U san_wa -d san_whatsapp_api -c "SELECT count(*) FROM admin_users;"
 docker rm -f pg-verify
 
-# 4. Arrêter API et Workers avant écriture pour garantir la cohérence
-docker stop san-whatsapp-gateway-api-1 san-whatsapp-gateway-worker-1
+# 3. Restore live database (supports both bundled PostgreSQL and external DATABASE_URL)
+sudo san-wa restore "${DUMP}"
 
-# 5. Restaurer dans le conteneur postgres de production
-docker exec -i san-whatsapp-gateway-postgres-1 \
-  pg_restore -U san_wa -d san_whatsapp_api --clean --if-exists < "$DUMP"
-
-# 6. Redémarrer la stack complète et vérifier /health
-sudo /usr/local/sbin/san-wa-deploy boot
-curl -fsS http://127.0.0.1:3000/health
+# 4. Verify runtime health
+sudo san-wa doctor
+curl -fsS https://wa.example.com/health
 ```
 
-> Si le dump restauré provient d'une version antérieure du schéma, appliquez les migrations avec `sudo /usr/local/sbin/san-wa-deploy up` (le code courant est reconstruit et migré) avant de valider l'application.
+`san-wa restore` validates `.sha256` checksums, restores the dump, runs Drizzle migrations (`migrate.js`) to align the schema, restarts the stack, and confirms `/health` readiness.
 
 ---
 
-## FICHE #03 : SESSION WAHA EN `FAILED` OU EXPIRATION QR CODE
+## RUNBOOK #03: WAHA Session `FAILED` or QR Pairing Expiration
 
-### Symptôme
-La page `/pair#t=...` affiche une expiration, ou la session WAHA côté sidecar passe en `FAILED`/`STOPPED`.
+### Symptom
+`/pair#t=...` displays an expired/consumed screen, or a WhatsApp session transitions to `FAILED` / `STOPPED` inside the WAHA sidecar.
 
-### Procédure de Diagnostic & Reprise
+### Diagnostic & Recovery
 
 ```bash
-# 1. Inspecter les logs récents WAHA et API
-./infra/scripts/deploy-vps.sh logs waha 80
-./infra/scripts/deploy-vps.sh logs api 80
-
-# 2. Vérifier que la session DB est liée à "default" (WAHA Core = session unique "default")
-# Puis générer un nouveau lien QR depuis le Dashboard (/sessions -> Lien QR)
-# ou révoquer les anciens jetons si verrou 409 actif ("Révoquer liens").
+# [Run on VPS as root / sudo]
+sudo san-wa logs waha 100
+sudo san-wa logs api 100
 ```
 
-### Rollback si régression de version WAHA
-Épingler l'image précédente dans `WAHA_IMAGE` dans `<APP_DIR>/shared/.env` (`sudo san-wa-deploy app-dir` pour l'obtenir), puis lancer `./infra/scripts/deploy-vps.sh restart waha` (ou `sudo /usr/local/sbin/san-wa-deploy boot`) pour recréer le conteneur avec l'image épinglée.
+1. Confirm whether the session in PostgreSQL uses identifier `default` (required for single-session open-source WAHA Core; scale to WAHA Plus for multiple numbers).
+2. In the Dashboard under **WhatsApp Sessions (`/sessions`)**, click **QR Link** to generate a fresh pairing URL. If a `409` single-viewer lock is active from another tab, click **Revoke links** first.
+3. If a `WAHA_IMAGE` upgrade caused the failure, pin the prior working tag in `<APP_DIR>/shared/.env` (`WAHA_IMAGE=...`) and restart WAHA:
+   ```bash
+   # [Run on VPS as root / sudo]
+   sudo san-wa restart waha
+   ```
 
 ---
 
-## FICHE #04 : CIRCUIT BREAKER WHATSAPP `timelock_463` DÉCLENCHÉ
+## RUNBOOK #04: WhatsApp `timelock_463` Circuit Breaker Triggered
 
-### Symptôme
-Une session passe en statut `timelock_463`, la file BullMQ associée est en pause et la création de lien QR renvoie `SESSION_TIMELOCK_463`.
+### Symptom
+A session switches to `timelock_463`, its BullMQ outbound queue pauses automatically, and creating a new pairing link returns `SESSION_TIMELOCK_463`.
 
-### Procédure
-1. **Ne pas forcer** de ré-appairage prématuré (l'API bloque volontairement avant expiration de `timelockUntil`).
-2. Vérifier la cadence `perMinuteLimit` / `dailyLimit` configurée dans **Applications → Matrice Quotas** et inspecter `/logs` pour identifier un éventuel spam d'une app cliente (suspendre l'app ou abaisser ses limites si nécessaire).
-3. Vérifier si un **proxy sticky ISP/résidentiel** propre est configuré sur la session.
-4. Une fois `timelockUntil` expiré, réactiver la session depuis `/sessions`.
+### Procedure
+1. **Do not force immediate re-pairing.** The API deliberately rejects pairing until `timelockUntil` expires to reduce permanent ban risk.
+2. Open **Apps & Quotas (`/apps`)** and **Logs & DLQ (`/logs`)** to identify abusive bursts from a client app; lower `perMinuteLimit` / `dailyLimit` or suspend the offending app if needed.
+3. Verify a clean sticky residential/ISP proxy is attached to the session if running from datacenter IP ranges.
+4. Once `timelockUntil` expires, re-enable and re-pair the session from **WhatsApp Sessions (`/sessions`)**.
 
 ---
 
-## FICHE #05 : CERTIFICAT SSL LET'S ENCRYPT / ERREUR DNS NGINX
+## RUNBOOK #05: Let's Encrypt Certificate or Nginx Reverse Proxy Errors
 
-### Symptôme
-Avertissement navigateur auto-signé ou erreur `NXDOMAIN` lors d'une première mise en production.
+### Symptom
+Browser TLS warning, `NXDOMAIN` during certificate issuance, or `502` after editing host Nginx vhosts.
 
-### Procédure
-1. Vérifier que le champ DNS **A** de `wa.example.com` pointe vers `<YOUR_VPS_IP>` (`dig +short wa.example.com`).
-2. Émettre ou renouveler le certificat Let's Encrypt via Certbot (`certbot --nginx -d wa.example.com`) ou votre panneau de gestion TLS.
-3. En cas d'incident sur le vhost Nginx modifié, restaurer immédiatement la sauvegarde Nginx d'origine (`< 10 s`) :
+### Procedure
+1. Verify DNS propagation (`A` / `AAAA` pointing to `<YOUR_VPS_IP>`):
+   ```bash
+   # [Run on VPS or workstation]
+   dig +short wa.example.com
+   ```
+2. Issue or renew Let's Encrypt certificate (standalone Nginx mode):
+   ```bash
+   # [Run on VPS as root / sudo]
+   sudo certbot --nginx -d wa.example.com --redirect
+   ```
+3. Restore previous host Nginx configuration backup if needed (`bootstrap-vps.sh` saves backups in `/root/nginx-backups/`):
+   ```bash
+   # [Run on VPS as root / sudo]
+   ls -lt /root/nginx-backups/ | head -n 5
+   cp -a /root/nginx-backups/wa.example.com.conf.bak.<TIMESTAMP> /etc/nginx/sites-enabled/wa.example.com.conf
+   nginx -t && systemctl reload nginx
+   ```
+
+---
+
+## RUNBOOK #06: Emergency `WA_DRIVER` Engine Swap (`< 30s`)
+
+### Objective
+Switch the underlying WhatsApp transport (`waha_gows` <-> `baileys` <-> `meta_cloud`) without losing apps, `san_live_*` keys, quotas, logs, or Hybrid FSM flows.
 
 ```bash
-# Rollback vhost Nginx (en root) :
-ls -lt /root/nginx-backups/wa.example.com.conf.bak.* | head -n 1
-cp -a /root/nginx-backups/wa.example.com.conf.bak.<TIMESTAMP> /etc/nginx/sites-enabled/wa.example.com.conf
-nginx -t && systemctl reload nginx
-```
+# [Run on VPS as root / sudo]
+APP_DIR="$(sudo san-wa app-dir)"
+# Edit WA_DRIVER in ${APP_DIR}/shared/.env (waha_gows | baileys | meta_cloud)
+sudo nano "${APP_DIR}/shared/.env"
 
----
-
-## FICHE #06 : BASCULE DRIVER WHATSAPP D'URGENCE (`< 30 s`)
-
-### Objectif
-Remplacer `waha_gows` par `baileys` ou `meta_cloud` sans perte de quotas, clés API, historique ni flows FSM.
-
-```bash
-# 1. Modifier WA_DRIVER dans <APP_DIR>/shared/.env
-#    Valeurs : waha_gows | baileys | meta_cloud
-# 2. Recharger api + worker (recrée les conteneurs avec le nouvel environnement, sans rebuild) :
-./infra/scripts/deploy-vps.sh restart api && ./infra/scripts/deploy-vps.sh restart worker
-# ou, sur le VPS :
-ssh <deploy-user>@your-vps.example.com "sudo /usr/local/sbin/san-wa-deploy restart"
-# 3. Vérifier le driver actif via /health :
+# Recreate api and worker to apply updated environment (no rebuild required):
+sudo san-wa restart api
+sudo san-wa restart worker
 curl -fsS https://wa.example.com/health
 ```
 
 ---
 
-## FICHE #07 : WRAPPER ABSENT, RELEASE INTROUVABLE OU SUDO SANS MOT DE PASSE
+## RUNBOOK #07: Missing CLI, Empty Release Path, or Sudo Errors
 
-### Symptômes
+### Symptoms
+- `/usr/local/sbin/san-wa: command not found` or `SAN_WA_APP_DIR is not configured`
+- Legacy wrapper error reporting missing `SAN_WA_APP_DIR` or empty current release path
+- `sudo: a password is required` during automated CI/CD deploys
 
-- `[san-wa-deploy] Erreur: release courante introuvable dans ` (chemin vide) ;
-- `/usr/local/sbin/san-wa-deploy: command not found` ;
-- `sudo: a password is required` pendant la CI ou `deploy-vps.sh` ;
-- `SAN_WA_APP_DIR est vide`.
-
-### Cause
-
-Le wrapper root et sa configuration `/etc/san-wa/gateway.conf` ne sont pas installés, ou un ancien wrapper sans configuration est encore présent. Ce n'est **pas** un problème de code applicatif : la CI ne peut pas installer un binaire root à distance sans le provisionneur.
-
-### Correction
-
-Depuis votre poste, à la racine du dépôt :
+### Root Cause & Fix
+Host configuration (`/etc/san-wa/san-wa.conf`), CLI wrapper (`/usr/local/sbin/san-wa`), or `/etc/sudoers.d/san-wa` is missing or stale. Never hand-edit host wrappers on the VPS; re-run the idempotent installer directly from the repository:
 
 ```bash
-./infra/scripts/provision-vps.sh \
-  --host your-vps.example.com \
-  --domain wa.example.com \
-  --deploy-user <deploy-user> \
-  --deploy-key ~/.ssh/san_wa_deploy
+# [Run on VPS as root / sudo]
+cd /opt/san-wa-src && git pull
+sudo ./install.sh --domain wa.example.com --proxy-mode existing --non-interactive
+sudo san-wa doctor
 ```
 
-Puis vérifiez :
-
-```bash
-ssh <deploy-user>@your-vps.example.com "sudo -n /usr/local/sbin/san-wa-deploy app-dir"
-ssh <deploy-user>@your-vps.example.com "sudo -n /usr/local/sbin/san-wa-deploy doctor"
-```
-
-- Si CloudPanel impose un chemin `htdocs/<domaine>`, ajoutez `--app-dir /home/<deploy-user>/htdocs/<domaine>`.
-- Si le diagnostic signale `shared/.env` absent, le provisionneur le régénère uniquement s'il manque ; sinon, restaurez votre sauvegarde de secrets.
-- Ne modifiez jamais le wrapper directement sur le VPS : réinstallez-le depuis `infra/vps/san-wa-deploy` pour garder le dépôt comme source de vérité.
+If deploying into a specific CloudPanel/panel user directory, pass `--vhost-user <vhost-user>` and `--app-dir /home/<vhost-user>/htdocs/wa.example.com`. Existing `shared/.env` secrets and Docker volumes are automatically preserved unless `--reset-env` is specified.
 
 ---
 
-## FICHE #08 : AUDIT COMPLET, DIAGNOSTIC LOGS & REDÉMARRAGE / RÉINSTALLATION DES SERVICES
+## RUNBOOK #08: Admin Lockout (Lost Password or 2FA Device)
 
-### Objectif
-Diagnostiquer rapidement une panne multi-couches (`502`, erreur Worker/WAHA, quota Redis, service systemd ou Nginx en erreur) puis redémarrer ou réinstaller proprement les services sans perte de données.
+### Symptom
+Administrator cannot sign in because both password and all 8 recovery codes are lost, or Authenticator device was wiped.
 
-### 1. Triage rapide (`< 60 s`)
+### Break-Glass Recovery
 
 ```bash
-# Depuis votre poste :
-./infra/scripts/deploy-vps.sh doctor
-./infra/scripts/deploy-vps.sh status
-./infra/scripts/deploy-vps.sh logs api 150
-./infra/scripts/deploy-vps.sh logs worker 150
-./infra/scripts/deploy-vps.sh logs waha 150
+# [Run on VPS as root / sudo]
+sudo san-wa reset-password --email admin@example.com --disable-2fa
 ```
 
-### 2. Inspection système, Nginx, PostgreSQL & Redis (sur le VPS)
+This resets the `Argon2id` password hash, disables TOTP 2FA, revokes all active dashboard sessions for that admin, and lets you log in immediately and re-enroll 2FA on `/settings`.
+
+---
+
+## RUNBOOK #09: Full Multi-Layer Diagnostics & Host Service Repair
 
 ```bash
-# Journaux systemd, cron backup et Nginx hôte
+# [Run on VPS as root / sudo]
+sudo san-wa doctor
+sudo san-wa status
+sudo san-wa logs api 150
+sudo san-wa logs worker 150
+sudo san-wa logs waha 150
+
+# Host systemd, backup cron, Docker & Nginx inspection
 sudo journalctl -u san-wa.service -n 100 --no-pager
 sudo tail -n 100 /var/log/san-wa-backup.log
 sudo tail -n 100 /var/log/nginx/error.log
-
-# État des services hôtes, mémoire et disque
 sudo systemctl status docker nginx san-wa.service --no-pager
 docker stats --no-stream
 df -h && docker system df
 
-# Contrôle PG + politique mémoire Redis BullMQ (doit afficher noeviction)
-docker exec san-whatsapp-gateway-postgres-1 sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
-docker exec san-whatsapp-gateway-redis-1 redis-cli INFO memory | grep -E 'used_memory_human|maxmemory_human|maxmemory_policy'
-```
-
-### 3. Redémarrage propre & réinstallation idempotente des services hôtes
-
-```bash
-# Redémarrer un service Docker ciblé ou toute la stack (sans rebuild, recharge shared/.env)
-./infra/scripts/deploy-vps.sh restart api
-./infra/scripts/deploy-vps.sh restart
-
-# Recharger Nginx ou relancer systemd sur le VPS
-sudo nginx -t && sudo systemctl reload nginx
-sudo systemctl restart san-wa.service
-
-# Réinstaller wrapper, /etc/san-wa/gateway.conf, systemd, cron, sudoers (conserve secrets & données)
-./infra/scripts/provision-vps.sh --host your-vps.example.com --domain wa.example.com --deploy-user <deploy-user> --deploy-key ~/.ssh/san_wa_deploy
-# Ajoutez --skip-nginx si vous utilisez CloudPanel/cPanel.
+# Verify bundled Redis policy (must report maxmemory-policy = noeviction)
+docker exec san-whatsapp-gateway-redis-1 redis-cli CONFIG GET maxmemory-policy
 ```

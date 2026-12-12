@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useI18n } from '../../i18n/i18n-context';
 
 export function ThemeToggle() {
+  const { t } = useI18n();
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
 
   useEffect(() => {
@@ -28,10 +30,10 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={toggle}
-      aria-label={theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}
+      aria-label={theme === 'dark' ? t.common.theme.toLight : t.common.theme.toDark}
       className="inline-flex min-h-12 min-w-12 items-center justify-center rounded-sm border border-border bg-surface-subtle px-3 text-xs font-medium text-on-surface hover:border-border-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
     >
-      {theme === 'dark' ? 'Clair' : 'Sombre'}
+      {theme === 'dark' ? t.common.theme.lightLabel : t.common.theme.darkLabel}
     </button>
   );
 }

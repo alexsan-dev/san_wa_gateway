@@ -20,6 +20,7 @@ import { registerMessagesRoutes } from './routes/messages.routes.js';
 import { registerObservabilityRoutes } from './routes/observability.routes.js';
 import { registerPairingRoutes } from './routes/pairing.routes.js';
 import { registerSessionsRoutes } from './routes/sessions.routes.js';
+import { registerSystemRoutes } from './routes/system.routes.js';
 import { registerWebhooksDlqRoutes } from './routes/webhooks-dlq.routes.js';
 
 export interface BuildAppDependencies {
@@ -40,10 +41,22 @@ export async function buildApp(deps: BuildAppDependencies): Promise<FastifyInsta
       redact: {
         paths: [
           'req.headers.authorization',
+          'req.headers["x-api-key"]',
+          'req.headers["x-webhook-hmac"]',
           'req.headers.cookie',
           'res.headers["set-cookie"]',
           'body.password',
           'req.body.password',
+          'body.currentPassword',
+          'req.body.currentPassword',
+          'body.newPassword',
+          'req.body.newPassword',
+          'body.totpCode',
+          'req.body.totpCode',
+          'body.recoveryCode',
+          'req.body.recoveryCode',
+          'body.code',
+          'req.body.code',
           'body.webhookSecret',
           'req.body.webhookSecret',
           'body.token',
@@ -125,7 +138,8 @@ export async function buildApp(deps: BuildAppDependencies): Promise<FastifyInsta
     });
   });
 
-  registerAuthRoutes(app, { db: deps.db, env: deps.env });
+  registerAuthRoutes(app, { db: deps.db, redis: deps.redis, env: deps.env });
+  registerSystemRoutes(app, { db: deps.db, env: deps.env });
   registerAppsRoutes(app, { db: deps.db, env: deps.env, redis: deps.redis });
   registerSessionsRoutes(app, {
     db: deps.db,

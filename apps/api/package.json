@@ -1,6 +1,6 @@
 {
   "name": "@san/api",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,6 +14,7 @@
     "db:generate": "tsx node_modules/drizzle-kit/bin.cjs generate --config drizzle.config.cjs",
     "db:migrate": "tsx src/infrastructure/db/migrate.ts",
     "db:seed": "tsx src/infrastructure/db/seed.ts",
+    "db:reset-admin": "tsx src/infrastructure/db/reset-admin.ts",
     "test": "vitest run"
   },
   "dependencies": {

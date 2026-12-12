@@ -16,6 +16,8 @@ export const ErrorCodeSchema = z
     'PAIRING_TOKEN_EXPIRED',
     'PAIRING_ALREADY_CLAIMED',
     'INVALID_WEBHOOK_SIGNATURE',
+    'TOTP_REQUIRED',
+    'TOTP_INVALID',
   ])
   .openapi('ErrorCode');
 
@@ -36,4 +38,6 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   PAIRING_TOKEN_EXPIRED: 410,
   PAIRING_ALREADY_CLAIMED: 409,
   INVALID_WEBHOOK_SIGNATURE: 401,
+  TOTP_REQUIRED: 401,
+  TOTP_INVALID: 401,
 };

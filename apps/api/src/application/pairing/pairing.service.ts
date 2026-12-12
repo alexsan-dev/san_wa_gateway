@@ -34,7 +34,7 @@ export class PairingService {
       .where(eq(schema.waSessions.id, sessionId))
       .limit(1);
     const session = sessions[0];
-    if (!session) throw new AppError('RESOURCE_NOT_FOUND', 'Session WhatsApp introuvable.');
+    if (!session) throw new AppError('RESOURCE_NOT_FOUND', 'WhatsApp session not found.');
 
     const now = new Date();
     if (
@@ -43,7 +43,7 @@ export class PairingService {
     ) {
       throw new AppError(
         'SESSION_TIMELOCK_463',
-        'Ré-appairage interdit : la session est sous timelock WhatsApp 463.'
+        'Re-pairing blocked: session is under WhatsApp 463 timelock.'
       );
     }
 
@@ -77,7 +77,7 @@ export class PairingService {
           createdBy: adminUserId,
         })
         .returning();
-      if (!tok) throw new AppError('INTERNAL_SERVER_ERROR', 'Impossible de créer le lien QR.');
+      if (!tok) throw new AppError('INTERNAL_SERVER_ERROR', 'Failed to create QR pairing link.');
 
       await trx
         .update(schema.waSessions)
@@ -116,7 +116,7 @@ export class PairingService {
       .from(schema.waSessions)
       .where(eq(schema.waSessions.id, sessionId))
       .limit(1);
-    if (!existing[0]) throw new AppError('RESOURCE_NOT_FOUND', 'Session WhatsApp introuvable.');
+    if (!existing[0]) throw new AppError('RESOURCE_NOT_FOUND', 'WhatsApp session not found.');
 
     const now = new Date();
     const revokedRows = await this.db.transaction(async (trx) => {
@@ -173,11 +173,11 @@ export class PairingService {
       record.token.revokedAt !== null ||
       record.token.expiresAt.getTime() <= now.getTime()
     ) {
-      throw new AppError('PAIRING_TOKEN_EXPIRED', 'Ce lien QR est expiré, déjà utilisé ou révoqué.');
+      throw new AppError('PAIRING_TOKEN_EXPIRED', 'QR pairing link is expired, used, or revoked.');
     }
 
     if (record.session.status === 'timelock_463') {
-      throw new AppError('SESSION_TIMELOCK_463', 'Session bloquée par timelock WhatsApp 463.');
+      throw new AppError('SESSION_TIMELOCK_463', 'Session blocked by WhatsApp 463 timelock.');
     }
 
     const remainingSec = Math.max(1, Math.ceil((record.token.expiresAt.getTime() - now.getTime()) / 1000));
@@ -193,7 +193,7 @@ export class PairingService {
     if (lockAcquired !== 'OK') {
       throw new AppError(
         'PAIRING_ALREADY_CLAIMED',
-        'Ce lien QR est déjà ouvert dans un autre navigateur.'
+        'This QR pairing link is already open in another browser.'
       );
     }
 

@@ -46,6 +46,7 @@ describe('Dashboard Screens: Login, Apps/Keys/Quotas, Flows Dry-Run & Logs/DLQ',
           email: 'admin@san-gateway.local',
           role: 'superadmin',
           totpEnabled: false,
+          passwordChangedAt: null,
           createdAt: new Date().toISOString(),
         },
         expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
@@ -54,13 +55,13 @@ describe('Dashboard Screens: Login, Apps/Keys/Quotas, Flows Dry-Run & Logs/DLQ',
     vi.stubGlobal('fetch', fetchMock);
 
     render(<LoginPage />);
-    fireEvent.change(screen.getByLabelText('E-mail administrateur'), {
+    fireEvent.change(screen.getByLabelText('Administrator email'), {
       target: { value: 'admin@san-gateway.local' },
     });
-    fireEvent.change(screen.getByLabelText('Mot de passe'), {
+    fireEvent.change(screen.getByLabelText('Password'), {
       target: { value: 'ChangeMe123!Strong' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     await waitFor(() => expect(replaceMock).toHaveBeenCalledWith('/'));
   });
@@ -78,7 +79,28 @@ describe('Dashboard Screens: Login, Apps/Keys/Quotas, Flows Dry-Run & Logs/DLQ',
             email: 'admin@san-gateway.local',
             role: 'superadmin',
             totpEnabled: false,
+            passwordChangedAt: null,
             createdAt: new Date().toISOString(),
+          })
+        );
+      }
+      if (url.endsWith('/api/v1/system/info')) {
+        return Promise.resolve(
+          jsonResponse({
+            version: '0.2.0',
+            waDriver: 'waha_gows',
+            nodeVersion: 'v22.0.0',
+            uptimeSeconds: 10,
+            setupChecklist: {
+              passwordChanged: false,
+              totpEnabled: false,
+              hasActiveSession: true,
+              hasApp: true,
+              hasApiKey: false,
+              completedSteps: 2,
+              totalSteps: 5,
+            },
+            releaseNotes: [{ version: '0.2.0', date: '2026-12-11', highlights: ['New release'] }],
           })
         );
       }
@@ -88,9 +110,9 @@ describe('Dashboard Screens: Login, Apps/Keys/Quotas, Flows Dry-Run & Logs/DLQ',
             [
               {
                 id: appId,
-                name: 'Boutique Express',
+                name: 'Demo Shop App',
                 status: 'active',
-                webhookUrl: 'https://shop.tld/hook',
+                webhookUrl: 'https://shop.example.com/hook',
                 hasWebhookSecret: true,
                 createdAt: new Date().toISOString(),
               },
@@ -105,7 +127,7 @@ describe('Dashboard Screens: Login, Apps/Keys/Quotas, Flows Dry-Run & Logs/DLQ',
             [
               {
                 id: sessionId,
-                label: 'WA Principal',
+                label: 'Main WA',
                 providerSessionName: 'wa_main',
                 phoneE164: '+33600000001',
                 driver: 'waha_gows',
@@ -148,10 +170,10 @@ describe('Dashboard Screens: Login, Apps/Keys/Quotas, Flows Dry-Run & Logs/DLQ',
 
     render(<AppsClient />);
     await waitFor(() =>
-      expect(screen.getAllByText('Boutique Express').length).toBeGreaterThanOrEqual(1)
+      expect(screen.getAllByText('Demo Shop App').length).toBeGreaterThanOrEqual(1)
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '+ Générer Clé' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Generate Key' }));
     await waitFor(() =>
       expect(screen.getByText('san_live_1234567890abcdef1234567890')).toBeInTheDocument()
     );
@@ -162,7 +184,7 @@ describe('Dashboard Screens: Login, Apps/Keys/Quotas, Flows Dry-Run & Logs/DLQ',
       states: { menu_pack: { onEnter: [{ type: 'reply_text', text: 'Menu' }], transitions: [] } },
     });
     render(<FlowDryRunTester definitionJson={defJson} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Simuler Trigger' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Simulate Trigger' }));
     expect(screen.getByText(/menu_pack/)).toBeInTheDocument();
   });
 
@@ -178,14 +200,35 @@ describe('Dashboard Screens: Login, Apps/Keys/Quotas, Flows Dry-Run & Logs/DLQ',
             email: 'admin@san-gateway.local',
             role: 'superadmin',
             totpEnabled: false,
+            passwordChangedAt: null,
             createdAt: new Date().toISOString(),
+          })
+        );
+      }
+      if (url.endsWith('/api/v1/system/info')) {
+        return Promise.resolve(
+          jsonResponse({
+            version: '0.2.0',
+            waDriver: 'waha_gows',
+            nodeVersion: 'v22.0.0',
+            uptimeSeconds: 10,
+            setupChecklist: {
+              passwordChanged: false,
+              totpEnabled: false,
+              hasActiveSession: false,
+              hasApp: false,
+              hasApiKey: false,
+              completedSteps: 0,
+              totalSteps: 5,
+            },
+            releaseNotes: [],
           })
         );
       }
       if (url.includes('/api/v1/logs/messages')) {
         return Promise.resolve(jsonResponse([], pageMeta));
       }
-      if (url.includes('/api/v1/webhooks/dlq?') ) {
+      if (url.includes('/api/v1/webhooks/dlq?')) {
         return Promise.resolve(
           jsonResponse(
             [
@@ -219,7 +262,7 @@ describe('Dashboard Screens: Login, Apps/Keys/Quotas, Flows Dry-Run & Logs/DLQ',
     const dlqTab = await screen.findByRole('tab', { name: 'Webhooks DLQ' });
     fireEvent.click(dlqTab);
 
-    const replayBtn = await screen.findByRole('button', { name: 'Rejouer' });
+    const replayBtn = await screen.findByRole('button', { name: 'Replay' });
     fireEvent.click(replayBtn);
 
     await waitFor(() =>
