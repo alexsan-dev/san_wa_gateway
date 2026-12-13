@@ -237,6 +237,8 @@ Host CLI settings live in `/etc/san-wa/san-wa.conf` (`root:root 0640`, documente
 
 ---
 
+> **Something failed?** Every installer, CLI, API, and CI error prints an `[ERR_*]` code with a link to [TROUBLESHOOTING.md](./TROUBLESHOOTING.md).
+
 ## 7. Verify Installation & First Login
 
 ```bash

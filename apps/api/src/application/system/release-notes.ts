@@ -1,8 +1,16 @@
 import type { ReleaseNoteEntryDto } from '@san/contracts';
 
-export const GATEWAY_VERSION = '0.2.1';
+export const GATEWAY_VERSION = '0.2.2';
 
 export const RELEASE_NOTES: ReleaseNoteEntryDto[] = [
+  {
+    version: '0.2.2',
+    date: '2026-12-13',
+    highlights: [
+      'Actionable diagnostics: fatal errors now print an [ERR_CODE], a fix, and a link to docs/TROUBLESHOOTING.md.',
+      'SAN Series branding refresh, French README mirror, and automatic GitHub Releases when publishing to npm.',
+    ],
+  },
   {
     version: '0.2.1',
     date: '2026-12-12',

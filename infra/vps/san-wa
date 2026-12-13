@@ -5,7 +5,7 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-SAN_WA_VERSION="0.2.1"
+SAN_WA_VERSION="0.2.2"
 
 CONFIG_FILE="${SAN_WA_CONFIG:-}"
 if [[ -z "${CONFIG_FILE}" ]]; then

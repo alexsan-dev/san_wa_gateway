@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { loadRootEnv } from '../config/env.js';
 import { createDb, createDbPool } from './client.js';
+import { failWithDiagnostic } from '../config/diagnostic.js';
 
 loadRootEnv();
 
@@ -22,5 +23,10 @@ async function runMigrations(): Promise<void> {
 
 runMigrations().catch((err: unknown) => {
   console.error('[db:migrate] Failed:', err);
-  process.exit(1);
+  failWithDiagnostic({
+    code: 'ERR_DB_MIGRATE',
+    message: 'Database migrations failed.',
+    fix: 'Verify DATABASE_URL and that PostgreSQL is reachable, then run: sudo san-wa doctor',
+    anchor: 'err-db-migrate',
+  });
 });

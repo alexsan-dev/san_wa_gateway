@@ -1,6 +1,6 @@
 {
   "name": "@alexsan-dev/san-wa-gateway",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Production-first, self-hosted Multi-App WhatsApp Gateway (1 WhatsApp Number -> N Apps, Anti-Ban Queues, Hybrid FSM Flows & Server Installer CLI).",
   "license": "MIT",
   "author": "Alexsan Dev <https://github.com/alexsan-dev>",
@@ -45,6 +45,7 @@
     "CHANGELOG.md",
     "LICENSE",
     "README.md",
+    "README.fr.md",
     "SECURITY.md",
     "infra/docker-compose.yml",
     "infra/docker-compose.build.yml",

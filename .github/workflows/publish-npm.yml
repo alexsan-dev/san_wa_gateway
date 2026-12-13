@@ -95,7 +95,7 @@ jobs:
             echo "auth_mode=token" >> "$GITHUB_OUTPUT"
           else
             if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-              echo "::error::No npm publishing auth enabled. Configure Trusted Publishing on npmjs.com (set vars.NPM_TRUSTED_PUBLISHER=true on forks), provide secrets.NPM_TOKEN, or run with dry_run=true."
+              echo "::error::[ERR_NPM_OIDC_PUBLISH] No npm publishing auth enabled. -> Fix: configure Trusted Publishing on npmjs.com (set vars.NPM_TRUSTED_PUBLISHER=true on forks), provide secrets.NPM_TOKEN, or run with dry_run=true. -> Docs: https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md#err-npm-oidc-publish"
               exit 1
             fi
             echo "::notice::Neither npm Trusted Publishing nor NPM_TOKEN is enabled - skipping npm publish on this fork. See docs/CICD_OPTIONAL.md."
@@ -155,11 +155,11 @@ jobs:
           EXPECTED_TAG="v${PKG_VERSION}"
           if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
             if [ "${EVENT_RELEASE_TAG}" != "${EXPECTED_TAG}" ]; then
-              echo "::error::Release tag ${EVENT_RELEASE_TAG} does not match package.json version ${EXPECTED_TAG}."
+              echo "::error::[ERR_NPM_TAG_MISMATCH] Release tag ${EVENT_RELEASE_TAG} does not match package.json version ${EXPECTED_TAG}. -> Fix: bump package.json to match the tag (or retag) before publishing. -> Docs: https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md#err-npm-tag-mismatch"
               exit 1
             fi
           elif [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "${EXPECTED_TAG}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${EXPECTED_TAG}."
+            echo "::error::[ERR_NPM_TAG_MISMATCH] Tag ${GITHUB_REF_NAME} does not match package.json version ${EXPECTED_TAG}. -> Fix: bump package.json to match the tag (or retag) before publishing. -> Docs: https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md#err-npm-tag-mismatch"
             exit 1
           fi
 

@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-13
+
+### Added
+- **SAN Series alignment:** regenerated `logos/` (canonical `logo_icon.svg`, `logo_dark.svg`, `logo_light.svg`, `LOGO.md`), npm-safe README icon header with Quickstart above the fold and 5 badges, French mirror `README.fr.md` with reciprocal language switcher.
+- **`docs/TROUBLESHOOTING.md`:** anchored fix guide for every `[ERR_*]` code; `install.sh`, `bin/san-wa-gateway.mjs`, API/worker/db entry points, and the deploy/publish workflows now print `[ERR_CODE]` + Fix + Docs URL on fatal exits.
+- Fitness: the SAN Series brand domain signature is allowed inside `logos/` only; `*.fr.md` mirrors are exempt from the English-only accent check.
+
 ## [0.2.1] - 2026-12-12
 
 ### Added

@@ -1,6 +1,7 @@
 import argon2 from 'argon2';
 import { loadRootEnv } from '../config/env.js';
 import { createDb, createDbPool, schema } from './client.js';
+import { failWithDiagnostic } from '../config/diagnostic.js';
 
 loadRootEnv();
 
@@ -36,5 +37,10 @@ async function seedAdmin(): Promise<void> {
 
 seedAdmin().catch((err: unknown) => {
   console.error('[db:seed] Failed:', err);
-  process.exit(1);
+  failWithDiagnostic({
+    code: 'ERR_DB_SEED',
+    message: 'Initial admin seeding failed.',
+    fix: 'Apply migrations first and set ADMIN_SEED_EMAIL / ADMIN_SEED_PASSWORD in .env',
+    anchor: 'err-db-seed',
+  });
 });

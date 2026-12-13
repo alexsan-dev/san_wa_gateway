@@ -219,7 +219,8 @@ function checkOssAntiLeakAndEnglishHygiene() {
   console.info('\n[fitness] Checking public OSS anti-leak and English-only hygiene...');
   const forbiddenPatterns = [
     { label: 'Private VPS IP', regex: /\b31\.220\.78\.53\b/ },
-    { label: 'Private VPS/Mail domain', regex: /\balexsan\.pro\b/i },
+    // The SAN Series brand domain signature is allowed ONLY inside logos/ (see exemption below).
+    { label: 'Private VPS/Mail domain', regex: /\balexsan\.pro\b/i, exemptPrefix: 'logos/' },
     { label: 'Private deploy user', regex: /\balexsan-san-wa\b/ },
     { label: 'Machine-local path', regex: /\/home\/alexsan-dev\/|\/Users\/[A-Za-z0-9_-]+\/|file:\/\/\/[A-Za-z0-9_~-]/ },
   ];
@@ -246,6 +247,7 @@ function checkOssAntiLeakAndEnglishHygiene() {
     if (/\.(png|jpg|jpeg|gif|webp|ico|woff2?|ttf|pdf|dump)$/i.test(rel)) continue;
     const content = fs.readFileSync(full, 'utf8');
     for (const pat of forbiddenPatterns) {
+      if (pat.exemptPrefix && rel.startsWith(pat.exemptPrefix)) continue;
       if (pat.regex.test(content)) {
         leakViolations.push(`${rel}: matched ${pat.label}`);
       }
@@ -285,6 +287,8 @@ function checkOssAntiLeakAndEnglishHygiene() {
     for (const file of files) {
       const rel = path.relative(ROOT, file);
       if (rel.includes('i18n/fr/')) continue;
+      // French mirrors (README.fr.md, docs/*.fr.md) are intentionally non-English.
+      if (/(?:^|\/)[^/]+\.fr\.md$/.test(rel)) continue;
       const lines = fs.readFileSync(file, 'utf8').split('\n');
       lines.forEach((line, idx) => {
         if (frenchAccentRe.test(line)) {

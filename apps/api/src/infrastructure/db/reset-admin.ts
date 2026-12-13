@@ -2,6 +2,7 @@ import argon2 from 'argon2';
 import { and, eq, isNull } from 'drizzle-orm';
 import { loadRootEnv } from '../config/env.js';
 import { createDb, createDbPool, schema } from './client.js';
+import { failWithDiagnostic } from '../config/diagnostic.js';
 
 loadRootEnv();
 
@@ -103,5 +104,10 @@ async function resetAdmin(): Promise<void> {
 
 resetAdmin().catch((err: unknown) => {
   console.error('[db:reset-admin] Failed:', err instanceof Error ? err.message : String(err));
-  process.exit(1);
+  failWithDiagnostic({
+    code: 'ERR_ADMIN_RESET',
+    message: 'Admin password reset failed.',
+    fix: 'Check that the admin email exists and a strong new password is provided, then retry: sudo san-wa reset-password',
+    anchor: 'err-admin-reset',
+  });
 });

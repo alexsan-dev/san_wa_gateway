@@ -153,7 +153,7 @@ jobs:
           fi
           if [ "${missing}" -eq 1 ]; then
             if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-              echo "::error::Missing VPS deployment secrets (VPS_HOST, VPS_USER, VPS_DOMAIN, VPS_SSH_KEY)."
+              echo "::error::[ERR_CI_MISSING_SECRET] Missing VPS deployment secrets (VPS_HOST, VPS_USER, VPS_DOMAIN, VPS_SSH_KEY). -> Fix: add the missing secrets under Settings -> Secrets and variables -> Actions and re-run. -> Docs: https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md#err-ci-missing-secret"
               exit 1
             fi
             echo "::notice::Optional VPS deployment secrets are not configured - skipping CD. See docs/CICD_OPTIONAL.md."
@@ -184,7 +184,7 @@ jobs:
           REMOTE_CLI="$(ssh -p "${VPS_PORT}" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
             'if [ -x /usr/local/sbin/san-wa ]; then echo /usr/local/sbin/san-wa; elif [ -x /usr/local/sbin/san-wa-deploy ]; then echo /usr/local/sbin/san-wa-deploy; fi' || true)"
           if [ -z "${REMOTE_CLI}" ]; then
-            echo "::error::san-wa CLI is not installed on the VPS. Run sudo ./install.sh on the server or ./infra/scripts/provision-vps.sh first."
+            echo "::error::[ERR_VPS_CLI_MISSING] san-wa CLI is not installed on the VPS. -> Fix: run sudo ./install.sh on the server or ./infra/scripts/provision-vps.sh first. -> Docs: https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md#err-vps-cli-missing"
             exit 1
           fi
           echo "REMOTE_CLI=${REMOTE_CLI}" >> "$GITHUB_ENV"
@@ -193,7 +193,7 @@ jobs:
             "sudo -n '${REMOTE_CLI}' app-dir")"
           REMOTE_APP_DIR="${REMOTE_APP_DIR%/}"
           if [[ ! "${REMOTE_APP_DIR}" =~ ^/[A-Za-z0-9._/-]+$ ]] || [ "${REMOTE_APP_DIR}" = "/" ]; then
-            echo "::error::Invalid remote app directory: ${REMOTE_APP_DIR}"
+            echo "::error::[ERR_DEPLOY_INVALID_DIR] Invalid remote app directory: ${REMOTE_APP_DIR} -> Fix: verify that sudo san-wa app-dir on the VPS prints an absolute path without . or .. segments. -> Docs: https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md#err-deploy-invalid-dir"
             exit 1
           fi
           echo "REMOTE_APP_DIR=${REMOTE_APP_DIR}" >> "$GITHUB_ENV"
@@ -215,7 +215,7 @@ jobs:
           set -euo pipefail
           REL_DIR="${REMOTE_APP_DIR}/releases/${RELEASE_ID}"
           if [ ! -f "${REMOTE_APP_DIR}/shared/.env" ]; then
-            echo "::error::${REMOTE_APP_DIR}/shared/.env missing on VPS. Run ./install.sh or ./infra/scripts/provision-vps.sh."
+            echo "::error::[ERR_ENV_MISSING] ${REMOTE_APP_DIR}/shared/.env missing on VPS. -> Fix: run ./install.sh or ./infra/scripts/provision-vps.sh on the server. -> Docs: https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md#err-env-missing"
             exit 1
           fi
           mkdir -p "${REL_DIR}"
@@ -239,7 +239,7 @@ jobs:
             fi
             sleep 3
           done
-          echo "::error::Production healthcheck failed at ${TARGET}"
+          echo "::error::[ERR_HEALTHCHECK_FAILED] Production healthcheck failed at ${TARGET} -> Fix: run sudo san-wa logs api 200 and sudo san-wa rollback on the VPS. -> Docs: https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md#err-healthcheck-failed"
           exit 1
 
       - name: Automatic Rollback on Deploy Failure

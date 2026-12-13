@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createWhatsAppProvider } from './infrastructure/adapters/whatsapp/driver.factory.js';
+import { diagnoseStartupError, failWithDiagnostic } from './infrastructure/config/diagnostic.js';
 import { loadEnv } from './infrastructure/config/env.js';
 import { createDb, createDbPool } from './infrastructure/db/client.js';
 import { waitForBackingServices } from './infrastructure/db/startup-retry.js';
@@ -66,6 +67,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     })
     .catch((err: unknown) => {
       console.error('[worker] Fatal startup error:', err);
-      process.exit(1);
+      failWithDiagnostic(
+        diagnoseStartupError(err, {
+          code: 'ERR_WORKER_STARTUP',
+          message: 'The background worker failed to start.',
+          fix: 'Verify DATABASE_URL and REDIS_URL (Redis must use maxmemory-policy noeviction), then run: sudo san-wa logs',
+          anchor: 'err-worker-startup',
+        }),
+      );
     });
 }

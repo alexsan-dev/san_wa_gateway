@@ -1,30 +1,42 @@
+<p align="center"><img src="https://raw.githubusercontent.com/alexsan-dev/san_wa_gateway/main/logos/logo_icon.svg" alt="SAN WhatsApp Gateway icon" width="96" height="96" /></p>
+
+<h1 align="center">SAN WhatsApp Gateway</h1>
+
+<p align="center"><strong>Production-first, self-hosted Multi-App WhatsApp Gateway (<code>1 WhatsApp Number -&gt; N Apps</code>, Anti-Ban Queues &amp; Hybrid FSM Flows)</strong></p>
+
 <div align="center">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/alexsan-dev/san_wa_gateway/main/logos/logo_dark.svg">
-  <img alt="SAN WhatsApp Gateway" src="https://raw.githubusercontent.com/alexsan-dev/san_wa_gateway/main/logos/logo_light.svg" width="340">
-</picture>
-
-# SAN WhatsApp Gateway
-
-**Production-first, self-hosted Multi-App WhatsApp Gateway (`1 WhatsApp Number -> N Apps`, Anti-Ban Queues & Hybrid FSM Flows)**
 
 [![npm](https://img.shields.io/npm/v/%40alexsan-dev%2Fsan-wa-gateway.svg?color=CB3837)](https://www.npmjs.com/package/@alexsan-dev/san-wa-gateway)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0EA5E9.svg)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22-339933.svg)](./package.json)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%2B-336791.svg)](./infra/docker-compose.yml)
-[![Redis](https://img.shields.io/badge/Redis-7%2B%20BullMQ-DC382D.svg)](./infra/docker-compose.yml)
-[![GHCR Multi-Arch](https://img.shields.io/badge/GHCR-amd64%20%7C%20arm64-24292F.svg)](./.github/workflows/release-images.yml)
+[![CI](https://github.com/alexsan-dev/san_wa_gateway/actions/workflows/deploy.yml/badge.svg)](https://github.com/alexsan-dev/san_wa_gateway/actions/workflows/deploy.yml)
 [![OpenAPI 3.1](https://img.shields.io/badge/OpenAPI-3.1%20Contract--First-6BA539.svg)](./packages/contracts/openapi.yaml)
 
 </div>
 
+> **Language:** English | [French](README.fr.md)
+
 **SAN WhatsApp Gateway** lets you connect **one WhatsApp number** (or scale to multiple numbers) and share it safely across **multiple independent web/mobile applications** (`E-commerce`, `OTP Auth`, `CRM`, `Support`), each isolated with its own `san_live_*` API key, independent per-app/per-session quotas, signed inbound webhooks, Anti-Ban FIFO queues, and interactive Hybrid FSM keyword flows — administered through a fast Web Dashboard and a Mailcow/Traccar-style server CLI (`san-wa`).
+
+
+---
+
+## Quickstart
+
+> Linux server (Ubuntu 22.04/24.04 or Debian 12). Native Windows is not supported: use WSL2 for `--dry-run` previews. Full guide: [docs/INSTALL.md](./docs/INSTALL.md).
+
+```bash
+# [Run on VPS as root / sudo]
+sudo npx @alexsan-dev/san-wa-gateway
+```
+
+Something failed? Every `[ERR_*]` diagnostic links to [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md).
 
 ---
 
 ## Table of Contents
 
+- [Troubleshooting (`[ERR_*]` Codes)](./docs/TROUBLESHOOTING.md)
 - [What's New (`v0.2.0`)](#whats-new-v020)
 - [1. Install on Your Server (5 Minutes)](#1-install-on-your-server-5-minutes)
 - [2. Use (Dashboard, 2FA, QR Pairing & Multi-App API)](#2-use-dashboard-2fa-qr-pairing--multi-app-api)
@@ -216,6 +228,7 @@ Full operations manual and crisis playbooks (`#01` to `#08`): [**docs/OPERATIONS
 | [**docs/EXTERNAL_SERVICES.md**](./docs/EXTERNAL_SERVICES.md) | Infrastructure / DBA | External PostgreSQL 16+ & Redis 7+ (`noeviction`) grants, TLS, firewall & migration |
 | [**docs/OPERATIONS.md**](./docs/OPERATIONS.md) | Operators | `san-wa` CLI commands, upgrades, driver swaps (`WA_DRIVER`), scaling to WAHA Plus |
 | [**docs/RUNBOOKS.md**](./docs/RUNBOOKS.md) | On-Call / Ops | Crisis playbooks (`#01` rollback, `#02` DB restore, `#04` `timelock_463`, `#08` deep triage) |
+| [**docs/TROUBLESHOOTING.md**](./docs/TROUBLESHOOTING.md) | Everyone | Fix guide for every `[ERR_*]` code printed by the installer, CLI, API, and CI |
 | [**docs/INFRA.md**](./docs/INFRA.md) | Architects / Security | Container topology, `internal`/`edge` networks, memory limits, release tree layout |
 | [**docs/CICD_OPTIONAL.md**](./docs/CICD_OPTIONAL.md) | Automation Teams *(Optional)* | SSH setup, `./infra/scripts/provision-vps.sh`, `./infra/scripts/deploy-vps.sh`, GitHub Actions |
 | [**docs/DEVELOPMENT.md**](./docs/DEVELOPMENT.md) | Contributors *(Optional)* | Local Docker dev stack, native PG/Redis, Contract-First OpenAPI workflow, Bruno & Playwright |

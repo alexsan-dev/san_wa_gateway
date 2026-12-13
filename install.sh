@@ -37,7 +37,17 @@ TLS_STATUS="skipped (existing reverse proxy)"
 
 log() { printf '[install] %s\n' "$*"; }
 warn() { printf '[install] WARNING: %s\n' "$*" >&2; }
-die() { printf '[install] ERROR: %s\n' "$*" >&2; exit 1; }
+
+# Diagnostic helper (inlined: install.sh must stay self-contained in the npm tarball).
+SAN_DOCS_BASE_URL="https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md"
+san_docs_url() { printf '%s#%s' "${SAN_DOCS_BASE_URL}" "${1#\#}"; }
+san_die_with_doc() {
+  local code="$1" anchor="$2" fix="$3" message="$4"
+  printf '[install] ERROR: %s\n' "${message}" >&2
+  printf '[%s] %s\n-> Fix: %s\n-> Docs: %s\n' "${code}" "${message}" "${fix}" "$(san_docs_url "${anchor}")" >&2
+  exit 1
+}
+die() { san_die_with_doc ERR_INSTALL_FAILED err-install-failed "Run ./install.sh --help, correct the reported option or missing file, and retry." "$*"; }
 
 usage() {
   cat <<'EOF'
@@ -316,11 +326,11 @@ fi
 
 if [[ "${EUID}" -ne 0 ]]; then
   if [[ "${SAN_WA_INVOKED_VIA:-}" == "npx" ]]; then
-    die "Live installation must run as root (use: sudo npx @alexsan-dev/san-wa-gateway ...)."
+    san_die_with_doc ERR_ROOT_REQUIRED err-root-required "Re-run with sudo (sudo npx @alexsan-dev/san-wa-gateway ...)." "Live installation must run as root."
   fi
-  die "Live installation must run as root (use: sudo ./install.sh ...)."
+  san_die_with_doc ERR_ROOT_REQUIRED err-root-required "Re-run with sudo (sudo ./install.sh ...)." "Live installation must run as root."
 fi
-command -v apt-get >/dev/null 2>&1 || die "Unsupported distribution: apt-get (Debian/Ubuntu) is required."
+command -v apt-get >/dev/null 2>&1 || san_die_with_doc ERR_UNSUPPORTED_DISTRO err-unsupported-distro "Use Ubuntu 22.04/24.04 or Debian 12, or install Docker manually and use docker compose." "Unsupported distribution: apt-get (Debian/Ubuntu) is required."
 
 install_packages() {
   log "Installing system packages: $*"
@@ -339,11 +349,11 @@ if ! command -v docker >/dev/null 2>&1; then
     sh /tmp/get-docker.sh
     rm -f /tmp/get-docker.sh
   else
-    die "Docker is missing (and --no-install-docker was set)."
+    san_die_with_doc ERR_DOCKER_MISSING err-docker-missing "Install Docker Engine (https://docs.docker.com/engine/install/) or re-run without --no-install-docker." "Docker is missing (and --no-install-docker was set)."
   fi
 fi
 docker compose version >/dev/null 2>&1 || install_packages docker-compose-plugin
-docker compose version >/dev/null 2>&1 || die "Docker Compose v2 plugin is required."
+docker compose version >/dev/null 2>&1 || san_die_with_doc ERR_DOCKER_MISSING err-docker-missing "Install the Docker Compose v2 plugin (apt-get install docker-compose-plugin)." "Docker Compose v2 plugin is required."
 command -v systemctl >/dev/null 2>&1 && systemctl enable --now docker >/dev/null 2>&1 || true
 
 # Pre-flight external DB / Redis TCP check before mutating host config
@@ -356,7 +366,7 @@ probe_tcp_url() {
   [[ "${port}" =~ ^[0-9]+$ ]] || port="${default_port}"
   log "Testing TCP connectivity to external ${label} (${host}:${port})..."
   timeout 5 bash -c "</dev/tcp/${host}/${port}" >/dev/null 2>&1 \
-    || die "Cannot reach external ${label} at ${host}:${port}. Check firewall/pg_hba/URL (see docs/EXTERNAL_SERVICES.md)."
+    || san_die_with_doc ERR_EXTERNAL_SERVICE_UNREACHABLE err-external-service-unreachable "Check the URL, firewall, and pg_hba.conf (see docs/EXTERNAL_SERVICES.md)." "Cannot reach external ${label} at ${host}:${port}."
 }
 
 [[ "${DB_MODE}" == "external" ]] && probe_tcp_url "${DATABASE_URL_VAL}" "5432" "PostgreSQL"
