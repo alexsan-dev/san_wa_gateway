@@ -16,6 +16,15 @@
 | **External managed / shared PostgreSQL + Redis** | External (`--db-mode external --redis-mode external`) | Standalone Nginx or Existing | `sudo ./install.sh --domain wa.example.com --db-mode external --database-url ... --redis-mode external --redis-url ...` |
 | **Interactive Guided Setup (`git clone`)** | Wizard chooses | Wizard chooses | `sudo ./install.sh` |
 
+> **Repairing an existing installation (legacy wrapper):** If the gateway is already installed (for example an older `/usr/local/sbin/san-wa-deploy` wrapper or an existing `shared/.env`), locate the current install root before reinstalling:
+>
+> ```bash
+> # [Run on VPS as root / sudo]
+> sudo find /opt /home -maxdepth 5 -path '*/shared/.env' 2>/dev/null
+> ```
+>
+> Then re-run the installer with `--app-dir <directory-containing-shared>` (or `--vhost-user <user>` for CloudPanel). Existing secrets, Docker volumes, releases, and backups are preserved. When `--app-dir` is omitted, the installer auto-detects a single existing installation in `/opt/san-wa`, the deploy user's home, or `/home/*/htdocs/<domain>`; if several are found it stops and asks for `--app-dir`. If an existing PostgreSQL volume is detected without matching secrets, the installer refuses to continue rather than generating mismatched credentials.
+
 ---
 
 ## 2. Prerequisites Before Starting
@@ -183,7 +192,7 @@ Every flag below works identically with both `sudo npx @alexsan-dev/san-wa-gatew
 | `--domain <fqdn>` | Prompted | Public HTTPS domain without scheme (e.g. `wa.example.com`) |
 | `--vhost-user <user>` | Dedicated `san-wa` | Mount inside an existing panel/vhost Linux user |
 | `--deploy-user <user>` | `san-wa` | Dedicated Linux user created when `--vhost-user` is omitted |
-| `--app-dir <path>` | `/opt/san-wa` or `/home/<vhost-user>/htdocs/<domain>` | Installation root for `releases/`, `current`, `shared/.env`, `backups/` |
+| `--app-dir <path>` | Auto-detected existing root, `/opt/san-wa`, or `/home/<vhost-user>/htdocs/<domain>` | Installation root for `releases/`, `current`, `shared/.env`, `backups/` |
 | `--proxy-port <port>` | `3000` | Loopback port on `127.0.0.1` exposed by internal `proxy` container |
 | `--proxy-mode <mode>` | `existing` | `existing` (CloudPanel/Caddy/Traefik) or `standalone` Nginx |
 | `--tls-email <email>` | Empty | Run Certbot Let's Encrypt in `standalone` mode |

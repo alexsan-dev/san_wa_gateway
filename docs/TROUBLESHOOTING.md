@@ -136,6 +136,12 @@
 ### `[ERR_DEPLOY_INVALID_DIR]` Invalid Remote App Directory
 - **Fix:** `sudo san-wa app-dir` on the VPS must print an absolute path without `.` or `..` segments.
 
+<a id="err-existing-volumes"></a>
+### `[ERR_EXISTING_VOLUMES]` Existing PostgreSQL Volume Without Matching Secrets
+- **Cause:** A Docker volume from a previous installation exists, but `<APP_DIR>/shared/.env` is missing because `--app-dir` points to a new/empty directory.
+- **Fix:** Locate the old secrets with `sudo find /opt /home -maxdepth 5 -path '*/shared/.env' 2>/dev/null`, then re-run `sudo ./install.sh --app-dir <parent-of-shared> ...`. Do **not** use `--reset-env` alone: the new PostgreSQL password would no longer match the existing data volume.
+- **Docs:** [INSTALL.md § 1](./INSTALL.md#1-quick-decision-matrix).
+
 <a id="err-healthcheck-failed"></a>
 ### `[ERR_HEALTHCHECK_FAILED]` Production Healthcheck Failed After Deploy
 - **Fix:** `sudo san-wa logs api 200`, then `sudo san-wa rollback` (target `< 30s`). See [RUNBOOKS.md](./RUNBOOKS.md).

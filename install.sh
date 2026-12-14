@@ -62,7 +62,7 @@ Options:
   --domain <fqdn>            Public HTTPS hostname (e.g. wa.example.com)
   --vhost-user <user>        Mount inside an existing vhost user (e.g. CloudPanel user)
   --deploy-user <user>       Dedicated service user when --vhost-user is not set (default: san-wa)
-  --app-dir <path>           Override install root (default: /opt/san-wa or /home/<vhost-user>/htdocs/<domain>)
+  --app-dir <path>           Override install root (default: auto-detect existing, /opt/san-wa or /home/<vhost-user>/htdocs/<domain>)
   --proxy-port <port>        Loopback port bound by container proxy (default: 3000)
   --proxy-mode <mode>        existing | standalone (default: existing)
   --tls-email <email>        Issue Let's Encrypt TLS certificate (standalone mode; requires DNS A/AAAA)
@@ -154,6 +154,44 @@ fi
 [[ "${DB_MODE}" == "bundled" || "${DB_MODE}" == "external" ]] || die "--db-mode must be 'bundled' or 'external'."
 [[ "${REDIS_MODE}" == "bundled" || "${REDIS_MODE}" == "external" ]] || die "--redis-mode must be 'bundled' or 'external'."
 
+detect_existing_app_dir() {
+  local home candidate
+  local candidates=()
+
+  if [[ -f /opt/san-wa/shared/.env ]]; then
+    printf '%s\n' /opt/san-wa
+    return 0
+  fi
+
+  home="$(getent passwd "${DEPLOY_USER}" 2>/dev/null | cut -d: -f6 || true)"
+  if [[ -n "${home}" ]]; then
+    if [[ -f "${home}/htdocs/${DOMAIN}/shared/.env" ]]; then
+      printf '%s\n' "${home}/htdocs/${DOMAIN}"
+      return 0
+    fi
+    if [[ -f "${home}/shared/.env" ]]; then
+      printf '%s\n' "${home}"
+      return 0
+    fi
+  fi
+
+  for candidate in /home/*/htdocs/"${DOMAIN}"/shared/.env; do
+    [[ -f "${candidate}" ]] || continue
+    candidates+=("$(dirname "$(dirname "${candidate}")")")
+  done
+  if (( ${#candidates[@]} == 1 )); then
+    printf '%s\n' "${candidates[0]}"
+    return 0
+  fi
+  if (( ${#candidates[@]} > 1 )); then
+    printf '[install] ERROR: multiple existing installations detected for %s:\n' "${DOMAIN}" >&2
+    printf '  %s\n' "${candidates[@]}" >&2
+    printf '[install] Re-run with --app-dir <path> to choose one.\n' >&2
+    return 1
+  fi
+  return 2
+}
+
 if [[ -n "${VHOST_USER}" ]]; then
   DEPLOY_USER="${VHOST_USER}"
   [[ "${DEPLOY_USER}" != "root" ]] || die "--vhost-user cannot be root."
@@ -161,7 +199,16 @@ if [[ -n "${VHOST_USER}" ]]; then
     APP_DIR="/home/${VHOST_USER}/htdocs/${DOMAIN}"
   fi
 elif [[ -z "${APP_DIR}" ]]; then
-  APP_DIR="/opt/san-wa"
+  if detected_app_dir="$(detect_existing_app_dir)"; then
+    APP_DIR="${detected_app_dir}"
+    log "Detected existing installation: ${APP_DIR}"
+  else
+    detection_rc=$?
+    if (( detection_rc == 1 )); then
+      exit 1
+    fi
+    APP_DIR="/opt/san-wa"
+  fi
 fi
 
 [[ "${DEPLOY_USER}" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "Invalid user name: ${DEPLOY_USER}"
@@ -355,6 +402,16 @@ fi
 docker compose version >/dev/null 2>&1 || install_packages docker-compose-plugin
 docker compose version >/dev/null 2>&1 || san_die_with_doc ERR_DOCKER_MISSING err-docker-missing "Install the Docker Compose v2 plugin (apt-get install docker-compose-plugin)." "Docker Compose v2 plugin is required."
 command -v systemctl >/dev/null 2>&1 && systemctl enable --now docker >/dev/null 2>&1 || true
+
+if [[ ! -f "${APP_DIR}/shared/.env" && "${RESET_ENV}" -eq 0 ]] && docker info >/dev/null 2>&1; then
+  if docker volume ls -q \
+    --filter 'label=com.docker.compose.project=san-whatsapp-gateway' \
+    --filter 'label=com.docker.compose.volume=pg_data' 2>/dev/null | grep -q .; then
+    san_die_with_doc ERR_EXISTING_VOLUMES err-existing-volumes \
+      "Re-run with --app-dir <existing install root> (the directory containing shared/.env), or remove the old volume only after taking a backup. Do not use --reset-env alone: the PostgreSQL password would no longer match the existing data volume." \
+      "Existing PostgreSQL volume detected but ${APP_DIR}/shared/.env is missing; refusing to generate mismatched credentials."
+  fi
+fi
 
 # Pre-flight external DB / Redis TCP check before mutating host config
 probe_tcp_url() {
