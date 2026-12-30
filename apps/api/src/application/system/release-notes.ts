@@ -1,8 +1,15 @@
 import type { ReleaseNoteEntryDto } from '@san/contracts';
 
-export const GATEWAY_VERSION = '0.3.0';
+export const GATEWAY_VERSION = '0.3.1';
 
 export const RELEASE_NOTES: ReleaseNoteEntryDto[] = [
+  {
+    version: '0.3.1',
+    date: '2026-12-30',
+    highlights: [
+      'Fixed GHCR multi-arch container workflow input (file:) and CI Docker Compose validation env file handling.',
+    ],
+  },
   {
     version: '0.3.0',
     date: '2026-12-30',

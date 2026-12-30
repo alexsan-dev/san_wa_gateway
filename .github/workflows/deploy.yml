@@ -112,8 +112,10 @@ jobs:
           node bin/san-wa-gateway.mjs --version
           node bin/san-wa-gateway.mjs --dry-run --domain wa.example.com --vhost-user san-wa --proxy-mode existing --admin-email admin@example.com --non-interactive
           node infra/scripts/verify-npm-package.mjs --skip-fitness
+          cp .env.production.example .env
           COMPOSE_PROFILES=bundled-postgres,bundled-redis docker compose -f infra/docker-compose.yml config --quiet
           COMPOSE_PROFILES= docker compose -f infra/docker-compose.yml config --quiet
+          rm -f .env
 
       - name: Prepare CI databases & apply migrations
         run: |
