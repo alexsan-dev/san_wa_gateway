@@ -1,6 +1,7 @@
-import { Worker, type Job } from 'bullmq';
-import { and, count, eq, gte } from 'drizzle-orm';
+import { DelayedError, Worker, type Job } from 'bullmq';
+import { and, count, eq, gte, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
+import { utcDayBucket, utcMonthBucket } from '../../application/apps/quotas.service.js';
 import { evaluateProviderError } from '../../domain/antiban/circuit-breaker.js';
 import { computeHumanDelays } from '../../domain/antiban/pacing.js';
 import { computeWarmupDailyCap } from '../../domain/antiban/warmup.js';
@@ -96,8 +97,50 @@ export class OutboundWorkerPool {
     });
   }
 
+  private async failAndRefundInactiveSession(data: OutboundMessageJobData): Promise<void> {
+    const now = new Date();
+    const day = utcDayBucket(now);
+    const month = utcMonthBucket(now);
+    await this.db.transaction(async (trx) => {
+      const updated = await trx
+        .update(schema.messages)
+        .set({ status: 'failed' })
+        .where(and(eq(schema.messages.id, data.messageId), eq(schema.messages.status, 'queued')))
+        .returning({ id: schema.messages.id });
+      await trx
+        .update(schema.outboxEvents)
+        .set({ status: 'delivered', lastError: 'Session inactive' })
+        .where(eq(schema.outboxEvents.id, data.outboxId));
+      if (updated.length > 0 && data.appId) {
+        await trx.execute(sql`
+          UPDATE app_session_quotas
+          SET
+            daily_used = CASE WHEN day_bucket = ${day} THEN GREATEST(0, daily_used - 1) ELSE daily_used END,
+            monthly_used = CASE WHEN month_bucket = ${month} THEN GREATEST(0, monthly_used - 1) ELSE monthly_used END
+          WHERE app_id = ${data.appId}::uuid AND session_id = ${data.sessionId}::uuid
+        `);
+      }
+    });
+  }
+
   private async processJob(job: Job<OutboundMessageJobData>): Promise<void> {
     const data = job.data;
+    const msgRows = await this.db
+      .select({ status: schema.messages.status })
+      .from(schema.messages)
+      .where(eq(schema.messages.id, data.messageId))
+      .limit(1);
+    const existingMsg = msgRows[0];
+    if (!existingMsg || existingMsg.status === 'sent' || existingMsg.status === 'failed' || existingMsg.status === 'dispatching') {
+      if (existingMsg?.status === 'sent' || existingMsg?.status === 'failed') {
+        await this.db
+          .update(schema.outboxEvents)
+          .set({ status: 'delivered' })
+          .where(eq(schema.outboxEvents.id, data.outboxId));
+      }
+      return;
+    }
+
     const rows = await this.db
       .select()
       .from(schema.waSessions)
@@ -105,10 +148,7 @@ export class OutboundWorkerPool {
       .limit(1);
     const session = rows[0];
     if (!session || session.status !== 'active') {
-      await this.db
-        .update(schema.messages)
-        .set({ status: 'failed' })
-        .where(eq(schema.messages.id, data.messageId));
+      await this.failAndRefundInactiveSession(data);
       return;
     }
 
@@ -128,19 +168,28 @@ export class OutboundWorkerPool {
     const sentToday = Number(sentRows[0]?.total ?? 0);
     const warmupCap = computeWarmupDailyCap(session.warmupStartedAt);
     if (!this.fastMode && sentToday >= warmupCap) {
-      throw new Error(`Warm-up daily cap reached (${warmupCap})`);
+      const nextMidnight = new Date(utcMidnight.getTime() + 86_400_000 + 60_000);
+      await this.db
+        .update(schema.outboxEvents)
+        .set({ status: 'dispatched', nextRetryAt: nextMidnight, lastError: `Deferred: warm-up cap (${warmupCap})` })
+        .where(eq(schema.outboxEvents.id, data.outboxId));
+      await job.moveToDelayed(nextMidnight.getTime(), job.token);
+      throw new DelayedError();
     }
 
     const textLen = String(data.payload.text ?? data.payload.body ?? '').length;
-    const delays = computeHumanDelays({
-      msgType: data.msgType,
-      textLength: textLen,
-      fastMode: this.fastMode,
-    });
+    const delays = computeHumanDelays({ msgType: data.msgType, textLength: textLen, fastMode: this.fastMode });
 
     await sleep(delays.prePresenceJitterMs);
     await this.waProvider.sendPresenceComposing(session.providerSessionName, data.toJid).catch(() => {});
     await sleep(delays.composingDurationMs);
+
+    const claimed = await this.db
+      .update(schema.messages)
+      .set({ status: 'dispatching' })
+      .where(and(eq(schema.messages.id, data.messageId), eq(schema.messages.status, 'queued')))
+      .returning({ id: schema.messages.id });
+    if (claimed.length === 0) return;
 
     try {
       const sent = await this.dispatchByType(session.providerSessionName, data);
@@ -149,7 +198,6 @@ export class OutboundWorkerPool {
           .update(schema.messages)
           .set({ status: 'sent', providerMsgId: sent.providerMsgId })
           .where(eq(schema.messages.id, data.messageId));
-
         await trx
           .update(schema.outboxEvents)
           .set({ status: 'delivered', attempts: job.attemptsMade + 1 })
@@ -171,10 +219,8 @@ export class OutboundWorkerPool {
             .update(schema.waSessions)
             .set({ status: 'timelock_463', timelockUntil: evalRes.timelockUntil })
             .where(eq(schema.waSessions.id, data.sessionId));
-          await trx
-            .update(schema.messages)
-            .set({ status: 'failed' })
-            .where(eq(schema.messages.id, data.messageId));
+          await trx.update(schema.messages).set({ status: 'failed' }).where(eq(schema.messages.id, data.messageId));
+          await trx.update(schema.outboxEvents).set({ status: 'delivered', lastError: evalRes.reason }).where(eq(schema.outboxEvents.id, data.outboxId));
           await trx.insert(schema.auditLogs).values({
             actorType: 'system',
             actorId: 'outbound_worker',
@@ -190,15 +236,13 @@ export class OutboundWorkerPool {
         await publishLiveEvent(this.redis, {
           type: 'session.status',
           sessionId: data.sessionId,
-          payload: {
-            status: 'timelock_463',
-            timelockUntil: evalRes.timelockUntil?.toISOString() ?? null,
-          },
+          payload: { status: 'timelock_463', timelockUntil: evalRes.timelockUntil?.toISOString() ?? null },
           timestamp: new Date().toISOString(),
         });
         return;
       }
 
+      await this.db.update(schema.messages).set({ status: 'queued' }).where(and(eq(schema.messages.id, data.messageId), eq(schema.messages.status, 'dispatching')));
       await this.db
         .update(schema.outboxEvents)
         .set({ attempts: job.attemptsMade + 1, lastError: evalRes.reason })

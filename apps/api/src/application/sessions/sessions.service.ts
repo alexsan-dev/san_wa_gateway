@@ -10,6 +10,7 @@ import type { WhatsAppProviderPort } from '../../domain/ports/whatsapp-provider.
 import { encryptSecret, generateTokenHex } from '../../infrastructure/crypto/secrets.js';
 import { schema, type DbClient } from '../../infrastructure/db/client.js';
 import type { QueueManager } from '../../infrastructure/queue/queues.js';
+import { assertSafeEgressUrl } from '../../infrastructure/security/ssrf-guard.js';
 import { AppError } from '../../interfaces/http/errors/app-error.js';
 
 export function toWaSessionDto(row: typeof schema.waSessions.$inferSelect): WaSessionDto {
@@ -37,12 +38,18 @@ function makeProviderSessionName(label: string): string {
   return `${prefix}_${generateTokenHex(4)}`.slice(0, 62);
 }
 
+const PROXY_PROTOCOLS = ['http:', 'https:', 'socks5:', 'socks5h:'] as const;
+
 export class SessionsService {
   constructor(
     private readonly db: DbClient,
     private readonly encryptionKey: string,
     private readonly waProvider: WhatsAppProviderPort,
-    private readonly queueManager: QueueManager
+    private readonly queueManager: QueueManager,
+    private readonly options: {
+      readonly allowPrivateHttp?: boolean;
+      readonly defaultProviderSessionName?: string;
+    } = {}
   ) {}
 
   async listSessions(page: number, perPage: number): Promise<{ items: WaSessionDto[]; total: number }> {
@@ -64,7 +71,32 @@ export class SessionsService {
     actorId: string,
     requestId: string
   ): Promise<WaSessionDto> {
-    const providerSessionName = input.providerSessionName ?? makeProviderSessionName(input.label);
+    const requestedDriver = input.driver ?? this.waProvider.driverName;
+    if (requestedDriver !== 'waha_gows') {
+      throw new AppError(
+        'DRIVER_NOT_IMPLEMENTED',
+        `WhatsApp driver '${requestedDriver}' is disabled (roadmap/beta). Use 'waha_gows'.`
+      );
+    }
+    if (input.proxyUrl) {
+      await assertSafeEgressUrl(input.proxyUrl, {
+        allowPrivateHttp: this.options.allowPrivateHttp ?? false,
+        allowedProtocols: PROXY_PROTOCOLS,
+        allowCredentials: true,
+      });
+    }
+
+    let providerSessionName = input.providerSessionName;
+    if (!providerSessionName) {
+      const defaultName = this.options.defaultProviderSessionName ?? 'default';
+      const existingDefault = await this.db
+        .select({ id: schema.waSessions.id })
+        .from(schema.waSessions)
+        .where(eq(schema.waSessions.providerSessionName, defaultName))
+        .limit(1);
+      providerSessionName =
+        existingDefault.length === 0 ? defaultName : makeProviderSessionName(input.label);
+    }
     const proxyUrlEnc = input.proxyUrl ? encryptSecret(input.proxyUrl, this.encryptionKey) : null;
 
     const row = await this.db.transaction(async (trx) => {
@@ -73,7 +105,7 @@ export class SessionsService {
         .values({
           label: input.label,
           providerSessionName,
-          driver: input.driver ?? this.waProvider.driverName,
+          driver: requestedDriver,
           status: 'disconnected',
           proxyUrlEnc,
         })
@@ -142,6 +174,13 @@ export class SessionsService {
       }
     }
     if (input.proxyUrl !== undefined) {
+      if (input.proxyUrl) {
+        await assertSafeEgressUrl(input.proxyUrl, {
+          allowPrivateHttp: this.options.allowPrivateHttp ?? false,
+          allowedProtocols: PROXY_PROTOCOLS,
+          allowCredentials: true,
+        });
+      }
       patch.proxyUrlEnc = input.proxyUrl ? encryptSecret(input.proxyUrl, this.encryptionKey) : null;
     }
 

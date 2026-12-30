@@ -96,11 +96,22 @@ describe('Admin Security (Password, 2FA TOTP, Recovery Codes, Sessions) & System
     });
     expect(deadMe.statusCode).toBe(401);
 
-    // Current session remains valid and /me reports passwordChangedAt
-    const activeMe = await ctx.app.inject({
+    // Old session token is rotated/invalidated; new rotated cookie remains active
+    const oldMe = await ctx.app.inject({
       method: 'GET',
       url: '/api/v1/auth/me',
       headers: { cookie: ctx.adminCookie },
+    });
+    expect(oldMe.statusCode).toBe(401);
+
+    const rotatedCookie = extractSessionCookie(pwRes.headers);
+    expect(rotatedCookie).toContain('san_admin_session=');
+    expect(rotatedCookie).not.toBe(ctx.adminCookie);
+
+    const activeMe = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/me',
+      headers: { cookie: rotatedCookie },
     });
     expect(activeMe.statusCode).toBe(200);
     expect(activeMe.json().data.passwordChangedAt).toBeTruthy();

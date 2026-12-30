@@ -22,6 +22,7 @@ export function CreateSessionForm({
     const trimmedProvider = providerSessionName.trim();
     const payload = CreateSessionRequestSchema.safeParse({
       label,
+      driver: 'waha_gows',
       ...(trimmedProvider ? { providerSessionName: trimmedProvider } : {}),
       ...(proxyUrl.trim() ? { proxyUrl: proxyUrl.trim() } : {}),
     });
@@ -41,7 +42,7 @@ export function CreateSessionForm({
   };
 
   return (
-    <form onSubmit={(e) => void handleSubmit(e)} className="grid gap-3 rounded-md border border-border bg-surface p-4 md:grid-cols-4">
+    <form onSubmit={(e) => void handleSubmit(e)} className="grid gap-3 rounded-md border border-border bg-surface p-4 md:grid-cols-5">
       <input
         type="text"
         required
@@ -59,6 +60,16 @@ export function CreateSessionForm({
         placeholder={t.sessions.form.providerPlaceholder}
         className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 font-mono text-xs text-on-surface"
       />
+      <select
+        aria-label={t.sessions.form.driverAria}
+        value="waha_gows"
+        onChange={() => {}}
+        className="min-h-12 rounded-sm border border-border bg-surface-subtle px-3 text-xs text-on-surface"
+      >
+        <option value="waha_gows">{t.sessions.form.driverWaha}</option>
+        <option value="baileys" disabled>{t.sessions.form.driverBaileys}</option>
+        <option value="meta_cloud" disabled>{t.sessions.form.driverMeta}</option>
+      </select>
       <input
         type="url"
         aria-label={t.sessions.form.proxyAria}

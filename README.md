@@ -237,7 +237,7 @@ Full operations manual and crisis playbooks (`#01` to `#08`): [**docs/OPERATIONS
 
 ## Architecture Overview
 
-- **Reversible WhatsApp Engine (`WhatsAppProviderPort`):** Controlled by `WA_DRIVER` (`waha_gows` default, `baileys`, or official `meta_cloud`) behind a clean port in [`./apps/api/src/domain/ports/whatsapp-provider.port.ts`](./apps/api/src/domain/ports/whatsapp-provider.port.ts). Switch engines in `< 30s` with zero loss of apps, API keys, quotas, or flows.
+- **Reversible WhatsApp Engine (`WhatsAppProviderPort`):** Controlled by `WA_DRIVER` (`waha_gows` is active and production-ready; `baileys` and `meta_cloud` are intentionally disabled fail-closed roadmap/beta placeholders) behind a clean port in [`./apps/api/src/domain/ports/whatsapp-provider.port.ts`](./apps/api/src/domain/ports/whatsapp-provider.port.ts).
 - **Anti-Ban Outbound Engine:** BullMQ workers run with strict **`concurrency: 1` per WhatsApp session**, human-jitter pacing (`1200–3500ms`), Redis Lua distributed idempotency (`24h`), and automatic `463` error circuit breaking (`timelock_463`).
 - **Two-Layer Network Isolation:** `postgres`, `redis`, and `waha` never expose host ports; the internal Nginx container binds strictly to `127.0.0.1:${PROXY_BIND_PORT:-3000}` and blocks `/internal/*` with `HTTP 403`.
 
@@ -277,4 +277,4 @@ See [**docs/DEVELOPMENT.md**](./docs/DEVELOPMENT.md) for full instructions inclu
 This project is an independent open-source gateway and is **not affiliated with, associated with, authorized by, endorsed by, or officially connected with WhatsApp LLC or Meta Platforms, Inc.** WhatsApp is a registered trademark of Meta Platforms, Inc.
 
 - Operating unofficial WhatsApp Web drivers (`waha_gows`, `baileys`) is done at **your own risk** and must comply with WhatsApp Terms of Service and applicable privacy/anti-spam laws (GDPR, opt-in consent).
-- For commercial workloads requiring official Meta Cloud compliance, set `WA_DRIVER=meta_cloud` behind [`WhatsAppProviderPort`](./apps/api/src/domain/ports/whatsapp-provider.port.ts).
+- For commercial workloads requiring official Meta Cloud compliance, watch the roadmap for the upcoming `meta_cloud` driver behind [`WhatsAppProviderPort`](./apps/api/src/domain/ports/whatsapp-provider.port.ts) (currently disabled fail-closed with `501 DRIVER_NOT_IMPLEMENTED`).

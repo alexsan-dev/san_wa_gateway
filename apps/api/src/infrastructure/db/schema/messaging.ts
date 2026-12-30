@@ -27,9 +27,15 @@ export const messages = pgTable(
     uniqueIndex('uq_messages_session_provider_msg')
       .on(table.sessionId, table.providerMsgId)
       .where(sql`${table.providerMsgId} IS NOT NULL`),
-    uniqueIndex('uq_messages_idempotency_key')
-      .on(table.idempotencyKey)
+    uniqueIndex('uq_messages_app_idempotency_key')
+      .on(table.appId, table.idempotencyKey)
       .where(sql`${table.idempotencyKey} IS NOT NULL`),
+    index('idx_messages_session_dir_status_created').on(
+      table.sessionId,
+      table.direction,
+      table.status,
+      desc(table.createdAt)
+    ),
     index('idx_messages_session_created_desc').on(table.sessionId, desc(table.createdAt)),
     index('idx_messages_app_created_desc')
       .on(table.appId, desc(table.createdAt))

@@ -196,7 +196,13 @@ if [[ -n "${VHOST_USER}" ]]; then
   DEPLOY_USER="${VHOST_USER}"
   [[ "${DEPLOY_USER}" != "root" ]] || die "--vhost-user cannot be root."
   if [[ -z "${APP_DIR}" ]]; then
-    APP_DIR="/home/${VHOST_USER}/htdocs/${DOMAIN}"
+    # Default fresh installs to root-owned /opt/san-wa so the vhost user cannot rename releases/current.
+    if [[ -f "/home/${VHOST_USER}/htdocs/${DOMAIN}/shared/.env" ]]; then
+      APP_DIR="/home/${VHOST_USER}/htdocs/${DOMAIN}"
+      warn "Preserving existing install under ${APP_DIR}; ensure parent directories are not writable by untrusted users."
+    else
+      APP_DIR="/opt/san-wa"
+    fi
   fi
 elif [[ -z "${APP_DIR}" ]]; then
   if detected_app_dir="$(detect_existing_app_dir)"; then
@@ -265,6 +271,7 @@ random_pass() {
 }
 
 POSTGRES_PASSWORD="$(random_hex 24)"
+REDIS_PASSWORD="$(random_hex 24)"
 WAHA_API_KEY="$(random_hex 24)"
 WAHA_WEBHOOK_SECRET="$(random_hex 32)"
 ENCRYPTION_KEY="$(random_hex 32)"
@@ -280,7 +287,7 @@ else
 fi
 
 if [[ "${REDIS_MODE}" == "bundled" ]]; then
-  REDIS_URL_VAL="redis://redis:6379/2"
+  REDIS_URL_VAL="redis://:${REDIS_PASSWORD}@redis:6379/2"
 else
   REDIS_URL_VAL="${EXTERNAL_REDIS_URL}"
 fi
@@ -295,6 +302,7 @@ render_production_env() {
   local out_file="$1"
   COMPOSE_PROFILES_VAL="${COMPOSE_PROFILES_VAL}" \
   POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
+  REDIS_PASSWORD="${REDIS_PASSWORD}" \
   DATABASE_URL_VAL="${DATABASE_URL_VAL}" \
   REDIS_URL_VAL="${REDIS_URL_VAL}" \
   DOMAIN="${DOMAIN}" \
@@ -315,6 +323,7 @@ render_production_env() {
       line = $0
       line = sub_lit(line, "__COMPOSE_PROFILES__", ENVIRON["COMPOSE_PROFILES_VAL"])
       line = sub_lit(line, "__POSTGRES_PASSWORD__", ENVIRON["POSTGRES_PASSWORD"])
+      line = sub_lit(line, "__REDIS_PASSWORD__", ENVIRON["REDIS_PASSWORD"])
       line = sub_lit(line, "__DATABASE_URL__", ENVIRON["DATABASE_URL_VAL"])
       line = sub_lit(line, "__REDIS_URL__", ENVIRON["REDIS_URL_VAL"])
       line = sub_lit(line, "__DOMAIN__", ENVIRON["DOMAIN"])
@@ -367,7 +376,7 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   cat "${TMP_DRY}/san-wa.conf"
   echo ""
   echo "--- Rendered shared/.env (secrets redacted) ---"
-  sed -E 's/^(POSTGRES_PASSWORD|DATABASE_URL|REDIS_URL|WAHA_API_KEY|WAHA_WEBHOOK_SECRET|ENCRYPTION_KEY|ADMIN_SEED_PASSWORD)=.*$/\1=<redacted>/' "${TMP_DRY}/.env"
+  sed -E 's/^(POSTGRES_PASSWORD|REDIS_PASSWORD|DATABASE_URL|REDIS_URL|WAHA_API_KEY|WAHA_WEBHOOK_SECRET|ENCRYPTION_KEY|ADMIN_SEED_PASSWORD)=.*$/\1=<redacted>/' "${TMP_DRY}/.env"
   exit 0
 fi
 
@@ -392,9 +401,11 @@ done
 if ! command -v docker >/dev/null 2>&1; then
   if [[ "${INSTALL_DOCKER}" -eq 1 ]]; then
     log "Installing Docker Engine from get.docker.com..."
-    curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
-    sh /tmp/get-docker.sh
-    rm -f /tmp/get-docker.sh
+    docker_tmp="$(mktemp "${TMPDIR:-/tmp}/san-wa-get-docker.XXXXXX.sh")"
+    chmod 0700 "${docker_tmp}"
+    curl -fsSL https://get.docker.com -o "${docker_tmp}"
+    sh "${docker_tmp}" || { rm -f "${docker_tmp}"; die "Docker Engine installation failed."; }
+    rm -f "${docker_tmp}"
   else
     san_die_with_doc ERR_DOCKER_MISSING err-docker-missing "Install Docker Engine (https://docs.docker.com/engine/install/) or re-run without --no-install-docker." "Docker is missing (and --no-install-docker was set)."
   fi
@@ -418,11 +429,18 @@ probe_tcp_url() {
   local url="$1" default_port="$2" label="$3"
   local hostport host port
   hostport="$(printf '%s' "${url}" | sed -E 's#^[a-zA-Z0-9+.-]+://([^@/]+@)?([^/?#]+).*#\2#')"
-  host="${hostport%:*}"
-  port="${hostport##*:}"
-  [[ "${port}" =~ ^[0-9]+$ ]] || port="${default_port}"
+  if [[ "${hostport}" =~ ^\[([0-9a-fA-F:]+)\](:([0-9]+))?$ ]]; then
+    host="${BASH_REMATCH[1]}"
+    port="${BASH_REMATCH[3]:-${default_port}}"
+  else
+    host="${hostport%%:*}"
+    port="${hostport##*:}"
+    [[ "${port}" == "${host}" ]] && port="${default_port}"
+  fi
+  [[ "${host}" =~ ^[A-Za-z0-9._:-]+$ ]] || san_die_with_doc ERR_EXTERNAL_SERVICE_UNREACHABLE err-external-service-unreachable "Use a valid hostname or IP in the connection URL." "Invalid host in external ${label} URL."
+  [[ "${port}" =~ ^[0-9]+$ ]] && (( port >= 1 && port <= 65535 )) || port="${default_port}"
   log "Testing TCP connectivity to external ${label} (${host}:${port})..."
-  timeout 5 bash -c "</dev/tcp/${host}/${port}" >/dev/null 2>&1 \
+  timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "${host}" "${port}" >/dev/null 2>&1 \
     || san_die_with_doc ERR_EXTERNAL_SERVICE_UNREACHABLE err-external-service-unreachable "Check the URL, firewall, and pg_hba.conf (see docs/EXTERNAL_SERVICES.md)." "Cannot reach external ${label} at ${host}:${port}."
 }
 
@@ -436,31 +454,32 @@ fi
 DEPLOY_GROUP="$(id -gn "${DEPLOY_USER}")"
 
 log "Preparing directory structure in ${APP_DIR}..."
-mkdir -p "${APP_DIR}"
-install -d -m 0750 -o "${DEPLOY_USER}" -g "${DEPLOY_GROUP}" "${APP_DIR}/releases"
-install -d -m 0700 -o "${DEPLOY_USER}" -g "${DEPLOY_GROUP}" \
+install -d -m 0750 -o root -g root "${APP_DIR}"
+install -d -m 0750 -o root -g root "${APP_DIR}/releases"
+install -d -m 0700 -o root -g root \
   "${APP_DIR}/shared" "${APP_DIR}/backups" "${APP_DIR}/backups/postgres"
 
 if [[ -f "${APP_DIR}/shared/.env" && "${RESET_ENV}" -eq 0 ]]; then
   log "Preserving existing ${APP_DIR}/shared/.env (pass --reset-env to regenerate)."
-  chown "${DEPLOY_USER}:${DEPLOY_GROUP}" "${APP_DIR}/shared/.env"
+  chown root:root "${APP_DIR}/shared/.env"
   chmod 600 "${APP_DIR}/shared/.env"
   GENERATED_ADMIN_PASSWORD=""
 else
   if [[ -f "${APP_DIR}/shared/.env" ]]; then
     bak="${APP_DIR}/shared/.env.bak.$(date -u +%Y%m%d_%H%M%S)"
     cp -a "${APP_DIR}/shared/.env" "${bak}"
+    chown root:root "${bak}"
     chmod 600 "${bak}"
     log "Backed up existing secrets to ${bak}"
   fi
   env_tmp="$(mktemp "${TMPDIR:-/tmp}/san-wa-env.XXXXXX")"
   render_production_env "${env_tmp}"
-  install -m 0600 -o "${DEPLOY_USER}" -g "${DEPLOY_GROUP}" "${env_tmp}" "${APP_DIR}/shared/.env"
+  install -m 0600 -o root -g root "${env_tmp}" "${APP_DIR}/shared/.env"
   rm -f "${env_tmp}"
-  log "Wrote secrets to ${APP_DIR}/shared/.env (chmod 600)"
+  log "Wrote secrets to ${APP_DIR}/shared/.env (root:root chmod 600)"
 fi
 
-log "Installing CLI /usr/local/sbin/san-wa, config, systemd unit, cron, and sudoers..."
+log "Installing CLI /usr/local/sbin/san-wa, config, systemd unit, cron, logrotate, and sudoers..."
 install -d -m 0750 /etc/san-wa
 conf_tmp="$(mktemp "${TMPDIR:-/tmp}/san-wa-conf.XXXXXX")"
 render_san_wa_conf "${conf_tmp}"
@@ -472,18 +491,23 @@ install -o root -g root -m 0750 "${ASSETS_DIR}/san-wa" /usr/local/sbin/san-wa
 ln -sfn /usr/local/sbin/san-wa /usr/local/sbin/san-wa-deploy
 install -o root -g root -m 0644 "${ASSETS_DIR}/san-wa.service" /etc/systemd/system/san-wa.service
 install -o root -g root -m 0644 "${ASSETS_DIR}/san-wa-backup.cron" /etc/cron.d/san-wa-backup
+if [[ -f "${ASSETS_DIR}/san-wa-backup.logrotate" ]]; then
+  install -o root -g root -m 0644 "${ASSETS_DIR}/san-wa-backup.logrotate" /etc/logrotate.d/san-wa-backup
+fi
 touch /var/log/san-wa-backup.log && chmod 600 /var/log/san-wa-backup.log
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload
   systemctl enable san-wa.service >/dev/null
 fi
 
-cat > /etc/sudoers.d/san-wa <<EOF
+sudoers_tmp="$(mktemp "${TMPDIR:-/tmp}/san-wa-sudoers.XXXXXX")"
+cat > "${sudoers_tmp}" <<EOF
 Defaults:${DEPLOY_USER} !requiretty
-${DEPLOY_USER} ALL=(root) NOPASSWD: /usr/local/sbin/san-wa app-dir, /usr/local/sbin/san-wa current-release, /usr/local/sbin/san-wa up *, /usr/local/sbin/san-wa down, /usr/local/sbin/san-wa stop, /usr/local/sbin/san-wa boot, /usr/local/sbin/san-wa restart, /usr/local/sbin/san-wa restart *, /usr/local/sbin/san-wa rollback, /usr/local/sbin/san-wa rollback *, /usr/local/sbin/san-wa status, /usr/local/sbin/san-wa logs, /usr/local/sbin/san-wa logs *, /usr/local/sbin/san-wa backup, /usr/local/sbin/san-wa seed, /usr/local/sbin/san-wa seed *, /usr/local/sbin/san-wa doctor, /usr/local/sbin/san-wa whats-new, /usr/local/sbin/san-wa-deploy app-dir, /usr/local/sbin/san-wa-deploy current-release, /usr/local/sbin/san-wa-deploy up *, /usr/local/sbin/san-wa-deploy down, /usr/local/sbin/san-wa-deploy stop, /usr/local/sbin/san-wa-deploy boot, /usr/local/sbin/san-wa-deploy restart, /usr/local/sbin/san-wa-deploy restart *, /usr/local/sbin/san-wa-deploy rollback, /usr/local/sbin/san-wa-deploy rollback *, /usr/local/sbin/san-wa-deploy status, /usr/local/sbin/san-wa-deploy logs, /usr/local/sbin/san-wa-deploy logs *, /usr/local/sbin/san-wa-deploy backup, /usr/local/sbin/san-wa-deploy seed, /usr/local/sbin/san-wa-deploy seed *, /usr/local/sbin/san-wa-deploy doctor, /usr/local/sbin/san-wa-deploy whats-new
+${DEPLOY_USER} ALL=(root) NOPASSWD: /usr/local/sbin/san-wa app-dir, /usr/local/sbin/san-wa current-release, /usr/local/sbin/san-wa status, /usr/local/sbin/san-wa doctor, /usr/local/sbin/san-wa whats-new, /usr/local/sbin/san-wa down, /usr/local/sbin/san-wa stop, /usr/local/sbin/san-wa boot, /usr/local/sbin/san-wa backup, /usr/local/sbin/san-wa seed, /usr/local/sbin/san-wa restart, /usr/local/sbin/san-wa restart api, /usr/local/sbin/san-wa restart worker, /usr/local/sbin/san-wa restart dashboard, /usr/local/sbin/san-wa restart waha, /usr/local/sbin/san-wa restart postgres, /usr/local/sbin/san-wa restart redis, /usr/local/sbin/san-wa restart proxy, /usr/local/sbin/san-wa rollback, /usr/local/sbin/san-wa update --tag *, /usr/local/sbin/san-wa logs, /usr/local/sbin/san-wa logs api *, /usr/local/sbin/san-wa logs worker *, /usr/local/sbin/san-wa logs dashboard *, /usr/local/sbin/san-wa logs waha *, /usr/local/sbin/san-wa logs postgres *, /usr/local/sbin/san-wa logs redis *, /usr/local/sbin/san-wa logs proxy *, /usr/local/sbin/san-wa-deploy app-dir, /usr/local/sbin/san-wa-deploy current-release, /usr/local/sbin/san-wa-deploy status, /usr/local/sbin/san-wa-deploy doctor, /usr/local/sbin/san-wa-deploy whats-new, /usr/local/sbin/san-wa-deploy down, /usr/local/sbin/san-wa-deploy stop, /usr/local/sbin/san-wa-deploy boot, /usr/local/sbin/san-wa-deploy backup, /usr/local/sbin/san-wa-deploy seed, /usr/local/sbin/san-wa-deploy restart, /usr/local/sbin/san-wa-deploy rollback, /usr/local/sbin/san-wa-deploy update --tag *
 EOF
-chmod 0440 /etc/sudoers.d/san-wa
-visudo -cf /etc/sudoers.d/san-wa >/dev/null
+visudo -cf "${sudoers_tmp}" >/dev/null || { rm -f "${sudoers_tmp}"; die "Generated sudoers file failed syntax validation."; }
+install -o root -g root -m 0440 "${sudoers_tmp}" /etc/sudoers.d/san-wa
+rm -f "${sudoers_tmp}"
 
 if [[ "${PROXY_MODE}" == "standalone" ]]; then
   command -v nginx >/dev/null 2>&1 || install_packages nginx
@@ -533,7 +557,11 @@ fi
 if [[ -d "${ROOT_DIR}/.git" && ! -d "${APP_DIR}/repo/.git" ]] && command -v git >/dev/null 2>&1; then
   log "Mirroring git checkout to ${APP_DIR}/repo for future 'san-wa update' runs..."
   git clone --no-hardlinks "${ROOT_DIR}" "${APP_DIR}/repo" >/dev/null 2>&1 || true
-  [[ -n "${REPO_URL}" && -d "${APP_DIR}/repo/.git" ]] && git -C "${APP_DIR}/repo" remote set-url origin "${REPO_URL}" || true
+  if [[ -d "${APP_DIR}/repo/.git" ]]; then
+    [[ -n "${REPO_URL}" ]] && git -C "${APP_DIR}/repo" remote set-url origin "${REPO_URL}" || true
+    chown -R root:root "${APP_DIR}/repo"
+    chmod 0750 "${APP_DIR}/repo"
+  fi
 fi
 
 RELEASE_ID="init_$(date -u +%Y%m%d_%H%M%S)"
@@ -546,7 +574,8 @@ if [[ ! -f "${RELEASE_DIR}/pnpm-lock.yaml" && -f "${RELEASE_DIR}/infra/docker/pn
   cp "${RELEASE_DIR}/infra/docker/pnpm-lock.snapshot.yaml" "${RELEASE_DIR}/pnpm-lock.yaml"
   rm -f "${RELEASE_DIR}/infra/docker/pnpm-lock.snapshot.yaml"
 fi
-chown -R "${DEPLOY_USER}:${DEPLOY_GROUP}" "${RELEASE_DIR}"
+chown -R root:root "${RELEASE_DIR}"
+chmod 0750 "${RELEASE_DIR}"
 ln -sfn "${APP_DIR}/shared/.env" "${RELEASE_DIR}/.env"
 
 if [[ "${SKIP_START}" -eq 0 ]]; then
@@ -570,7 +599,12 @@ if [[ -n "${GENERATED_ADMIN_PASSWORD}" ]]; then
   echo ""
   echo "  Initial Administrator Credentials (save & rotate on /settings):"
   echo "    Email        : ${ADMIN_EMAIL}"
-  echo "    Password     : ${GENERATED_ADMIN_PASSWORD}"
+  if [[ "${NON_INTERACTIVE}" -eq 0 && -t 1 ]]; then
+    echo "    Password     : ${GENERATED_ADMIN_PASSWORD}"
+  else
+    echo "    Password     : saved in ${APP_DIR}/shared/.env (root:root chmod 600)"
+    echo "                   retrieve via: sudo grep '^ADMIN_SEED_PASSWORD=' ${APP_DIR}/shared/.env"
+  fi
 fi
 if [[ "${PROXY_MODE}" == "existing" ]]; then
   echo ""

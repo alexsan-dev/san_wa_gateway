@@ -1,12 +1,14 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { ProviderRequestError, type WhatsAppProviderPort } from '../../domain/ports/whatsapp-provider.port.js';
+import { sha256Hex } from '../../infrastructure/crypto/secrets.js';
 import { schema, type DbClient } from '../../infrastructure/db/client.js';
 import type { QueueManager } from '../../infrastructure/queue/queues.js';
 import { publishLiveEvent } from '../../infrastructure/redis/client.js';
 import { AppError } from '../../interfaces/http/errors/app-error.js';
 import type { PairingService } from '../pairing/pairing.service.js';
 import type { FsmOrchestratorService } from '../flows/fsm-orchestrator.service.js';
+import { findOriginalPoll } from './poll-lookup.js';
 
 export function isPrivateOrLoopbackIp(ip: string): boolean {
   const cleaned = ip.replace(/^::ffff:/, '').trim();
@@ -58,7 +60,26 @@ export class InboundService {
       throw new AppError('RESOURCE_NOT_FOUND', `Unknown provider session: ${event.sessionName}`);
     }
 
+    if (event.kind === 'ignored') {
+      return { received: true, deduplicated: false };
+    }
+
     if (event.kind === 'session.status') {
+      const rawTs = params.headers['x-webhook-timestamp'];
+      const tsStr = Array.isArray(rawTs) ? rawTs[0] : rawTs;
+      if (tsStr) {
+        const tsNum = Number(tsStr);
+        const tsMs = tsNum < 10_000_000_000 ? tsNum * 1000 : tsNum;
+        if (!Number.isFinite(tsMs) || Math.abs(Date.now() - tsMs) > 300_000) {
+          throw new AppError('INVALID_WEBHOOK_SIGNATURE', 'Invalid or stale webhook timestamp rejected.');
+        }
+      }
+      const dedupeKey = `waha:status:${sha256Hex(params.rawBody)}`;
+      const claimed = await this.redis.set(dedupeKey, '1', 'EX', 300, 'NX');
+      if (claimed !== 'OK') {
+        return { received: true, deduplicated: true };
+      }
+
       if (event.status === 'active') {
         await this.pairingService.completePairingOnOpen(session.id, event.phoneE164, params.requestId);
         await this.queueManager.resumeSessionQueue(session.id).catch(() => {});
@@ -107,17 +128,24 @@ export class InboundService {
     }
 
     if (event.kind === 'poll.vote') {
-      const originalPollRows = await this.db
-        .select()
-        .from(schema.messages)
-        .where(
-          and(
-            eq(schema.messages.sessionId, session.id),
-            eq(schema.messages.providerMsgId, event.pollProviderMsgId)
-          )
-        )
-        .limit(1);
-      const originalPoll = originalPollRows[0] ?? null;
+      const originalPoll = await findOriginalPoll(
+        this.db,
+        session.id,
+        event.pollProviderMsgId,
+        event.pollStanzaId
+      );
+      const resolvedFromJid =
+        (!event.fromJid || (event.fromJid.endsWith('@lid') && originalPoll?.remoteJid.endsWith('@c.us'))) &&
+        originalPoll
+          ? originalPoll.remoteJid
+          : event.fromJid;
+      const resolvedPollProviderMsgId = event.pollProviderMsgId || originalPoll?.providerMsgId || '';
+      const resolvedPollQuestion =
+        (typeof originalPoll?.payload.question === 'string'
+          ? originalPoll.payload.question
+          : null) ??
+        event.pollQuestion ??
+        null;
 
       const outboxIdsToQueue = await this.db.transaction(async (trx) => {
         const inserted = await trx
@@ -127,12 +155,12 @@ export class InboundService {
             appId: originalPoll?.appId ?? null,
             direction: 'inbound',
             providerMsgId: event.providerMsgId,
-            remoteJid: event.fromJid,
+            remoteJid: resolvedFromJid,
             msgType: 'interactive',
             payload: {
               kind: 'poll.vote',
-              pollProviderMsgId: event.pollProviderMsgId,
-              pollQuestion: originalPoll?.payload.question ?? null,
+              pollProviderMsgId: resolvedPollProviderMsgId,
+              pollQuestion: resolvedPollQuestion,
               selectedOptions: event.selectedOptions,
             },
             status: 'received',
@@ -143,10 +171,10 @@ export class InboundService {
         if (inserted.length === 0) return null;
         return this.enqueueSubscribedAppWebhooks(trx, session.id, 'poll.vote', {
           sessionId: session.id,
-          fromJid: event.fromJid,
-          pollProviderMsgId: event.pollProviderMsgId,
+          fromJid: resolvedFromJid,
+          pollProviderMsgId: resolvedPollProviderMsgId,
           pollMessageId: originalPoll?.id ?? null,
-          pollQuestion: originalPoll?.payload.question ?? null,
+          pollQuestion: resolvedPollQuestion,
           selectedOptions: event.selectedOptions,
         });
       });
@@ -159,7 +187,7 @@ export class InboundService {
 
       await this.fsmOrchestrator.handlePollVote({
         sessionId: session.id,
-        fromJid: event.fromJid,
+        fromJid: resolvedFromJid,
         selectedOptions: event.selectedOptions,
         requestId: params.requestId,
       });

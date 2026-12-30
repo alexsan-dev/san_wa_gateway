@@ -1,4 +1,5 @@
 import { z } from '../zod.js';
+import { ExternalHttpUrlSchema } from './url.js';
 
 export const MessageDirectionSchema = z.enum(['inbound', 'outbound']).openapi('MessageDirection');
 
@@ -7,7 +8,7 @@ export const MessageTypeSchema = z
   .openapi('MessageType');
 
 const recipientSchema = z.string().regex(/^(\+?[1-9]\d{6,14}|[0-9]{7,20}@[sc]\.us|[0-9-]+@g\.us)$/, {
-  message: 'Destinataire E.164 ou JID WhatsApp invalide',
+  message: 'Invalid E.164 recipient or WhatsApp JID',
 });
 
 export const TextPayloadSchema = z.object({
@@ -18,7 +19,7 @@ export const TextPayloadSchema = z.object({
 
 export const MediaPayloadSchema = z.object({
   type: z.literal('media'),
-  mediaUrl: z.string().url(),
+  mediaUrl: ExternalHttpUrlSchema,
   mimeType: z.string().min(3).max(120).optional(),
   caption: z.string().max(1024).optional(),
   filename: z.string().max(255).optional(),

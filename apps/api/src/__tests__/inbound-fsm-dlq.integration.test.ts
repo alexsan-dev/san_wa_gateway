@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FsmOrchestratorService } from '../application/flows/fsm-orchestrator.service.js';
 import { createWhatsAppProvider } from '../infrastructure/adapters/whatsapp/driver.factory.js';
-import { verifyHmacSha256 } from '../infrastructure/crypto/secrets.js';
+import { computeHmac, verifyHmacSha256 } from '../infrastructure/crypto/secrets.js';
 import { schema } from '../infrastructure/db/client.js';
 import { OutboundWorkerPool } from '../infrastructure/workers/outbound.worker.js';
 import { WebhookOutboxWorker } from '../infrastructure/workers/webhook-outbox.worker.js';
@@ -40,6 +40,7 @@ describe('Inbound Webhook, Dedup, Poll getMessage Store, FSM Optimistic Lock & D
       maxAttempts: 3,
       baseBackoffMs: 60,
       requestTimeoutMs: 1000,
+      allowPrivateHttp: true,
     });
     webhookWorker.start(200);
 
@@ -313,7 +314,7 @@ describe('Inbound Webhook, Dedup, Poll getMessage Store, FSM Optimistic Lock & D
 
   it('prevents lost updates via FSM optimistic locking and handles Outbox -> DLQ -> manual replay', async () => {
     const { session, appId } = await setupSessionAppAndPackFlow();
-    const fsm = new FsmOrchestratorService(ctx.db, ctx.redis, ctx.queueManager, ctx.env.ENCRYPTION_KEY);
+    const fsm = new FsmOrchestratorService(ctx.db, ctx.redis, ctx.queueManager, ctx.env.ENCRYPTION_KEY, true);
 
     // Seed an active conversation at version 1 and verify stale version fails optimistic lock
     const [flow] = await ctx.db.select().from(schema.flows).where(eq(schema.flows.appId, appId));
@@ -386,5 +387,205 @@ describe('Inbound Webhook, Dedup, Poll getMessage Store, FSM Optimistic Lock & D
         .where(eq(schema.outboxEvents.id, dlqId));
       return row?.status === 'delivered';
     });
+  });
+
+  it('resolves nested WAHA GOWS poll.vote across @lid/@c.us, resolves SenderAlt on message, and ignores noise events', async () => {
+    const { session, apiKey } = await setupSessionAppAndPackFlow();
+
+    const pollMsgRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/messages',
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        'idempotency-key': crypto.randomUUID(),
+      },
+      payload: {
+        sessionId: session.id,
+        to: '+15550001234',
+        payload: {
+          type: 'poll',
+          question: 'Confirm opt-in?',
+          options: ['Yes', 'No'],
+          selectableCount: 1,
+        },
+      },
+    });
+    expect(pollMsgRes.statusCode).toBe(202);
+    const pollMsgId = pollMsgRes.json().data.id as string;
+
+    await waitFor(async () => {
+      const [row] = await ctx.db.select().from(schema.messages).where(eq(schema.messages.id, pollMsgId));
+      return Boolean(row?.providerMsgId);
+    });
+
+    await ctx.db
+      .update(schema.messages)
+      .set({ providerMsgId: 'true_15550001234@c.us_3EB0SYNTHPOLL99' })
+      .where(eq(schema.messages.id, pollMsgId));
+
+    const nestedVoteBody = JSON.stringify({
+      event: 'poll.vote',
+      session: session.providerSessionName,
+      engine: 'GOWS',
+      payload: {
+        poll: {
+          id: 'true_1999888777666@lid_3EB0SYNTHPOLL99',
+          poll: { name: 'Confirm opt-in?' },
+        },
+        vote: {
+          id: 'false_1999888777666@lid_VOTE99',
+          from: '1999888777666@lid',
+          fromMe: false,
+          selectedOptions: ['Yes'],
+        },
+      },
+    });
+    const voteSig512 = computeHmac('sha512', ctx.env.WAHA_WEBHOOK_SECRET, nestedVoteBody);
+    const voteRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/internal/webhooks/waha',
+      headers: {
+        'content-type': 'application/json',
+        'x-webhook-hmac': voteSig512,
+        'x-webhook-hmac-algorithm': 'sha512',
+      },
+      payload: nestedVoteBody,
+    });
+    expect(voteRes.statusCode).toBe(200);
+    expect(voteRes.json().data).toEqual({ received: true, deduplicated: false });
+
+    const voteDupRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/internal/webhooks/waha',
+      headers: {
+        'content-type': 'application/json',
+        'x-webhook-hmac': voteSig512,
+        'x-webhook-hmac-algorithm': 'sha512',
+      },
+      payload: nestedVoteBody,
+    });
+    expect(voteDupRes.statusCode).toBe(200);
+    expect(voteDupRes.json().data).toEqual({ received: true, deduplicated: true });
+
+    await waitFor(async () =>
+      receivedClientWebhooks.some((w) => w.body.includes('"event":"poll.vote"'))
+    );
+    const pollWebhook = receivedClientWebhooks.find((w) => w.body.includes('"event":"poll.vote"'))!;
+    expect(
+      verifyHmacSha256(
+        webhookSecret,
+        pollWebhook.body,
+        String(pollWebhook.headers['x-wa-signature-256'] ?? '')
+      )
+    ).toBe(true);
+    const pollEnvelope = JSON.parse(pollWebhook.body) as {
+      event: string;
+      data: {
+        fromJid: string;
+        pollMessageId: string | null;
+        pollQuestion: string | null;
+        selectedOptions: string[];
+      };
+    };
+    expect(pollEnvelope.data.pollMessageId).toBe(pollMsgId);
+    expect(pollEnvelope.data.pollQuestion).toBe('Confirm opt-in?');
+    expect(pollEnvelope.data.fromJid).toBe('15550001234@c.us');
+    expect(pollEnvelope.data.selectedOptions).toEqual(['Yes']);
+
+    const lidMsgBody = JSON.stringify({
+      event: 'message',
+      session: session.providerSessionName,
+      payload: {
+        id: 'false_1999888777666@lid_MSG_LID_01',
+        from: '1999888777666@lid',
+        fromMe: false,
+        body: 'YES',
+        _data: {
+          Info: {
+            ID: 'MSG_LID_01',
+            Chat: '1999888777666@lid',
+            SenderAlt: '15550001234@s.whatsapp.net',
+            IsGroup: false,
+            IsFromMe: false,
+          },
+        },
+      },
+    });
+    const lidSig = computeHmac('sha512', ctx.env.WAHA_WEBHOOK_SECRET, lidMsgBody);
+    const lidRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/internal/webhooks/waha',
+      headers: {
+        'content-type': 'application/json',
+        'x-webhook-hmac': lidSig,
+        'x-webhook-hmac-algorithm': 'sha512',
+      },
+      payload: lidMsgBody,
+    });
+    expect(lidRes.statusCode).toBe(200);
+
+    await waitFor(async () =>
+      receivedClientWebhooks.some((w) => w.body.includes('"text":"YES"'))
+    );
+    const msgWebhook = receivedClientWebhooks.find((w) => w.body.includes('"text":"YES"'))!;
+    const msgEnvelope = JSON.parse(msgWebhook.body) as {
+      event: string;
+      data: { fromJid: string; text: string };
+    };
+    expect(msgEnvelope.event).toBe('message.inbound');
+    expect(msgEnvelope.data.fromJid).toBe('15550001234@c.us');
+    expect(msgEnvelope.data.text).toBe('YES');
+
+    const msgsBeforeNoise = await ctx.db.select({ id: schema.messages.id }).from(schema.messages);
+    const outboxBeforeNoise = await ctx.db
+      .select({ id: schema.outboxEvents.id })
+      .from(schema.outboxEvents);
+
+    const noisePayloads = [
+      { event: 'message.reaction', session: session.providerSessionName, payload: { id: 'REACT_01' } },
+      {
+        event: 'message',
+        session: session.providerSessionName,
+        payload: { id: 'STATUS_01', from: 'status@broadcast', fromMe: false, body: 'story' },
+      },
+      {
+        event: 'message',
+        session: session.providerSessionName,
+        payload: { id: 'NEWS_01', from: '120363000000000002@newsletter', fromMe: false, body: 'news' },
+      },
+      {
+        event: 'message',
+        session: session.providerSessionName,
+        payload: { id: 'SELF_01', from: '15550001234@c.us', fromMe: true, body: 'echo' },
+      },
+      {
+        event: 'poll.vote',
+        session: session.providerSessionName,
+        payload: {
+          poll: { id: 'true_15550001234@c.us_3EB0SYNTHPOLL99' },
+          vote: { id: 'SELF_VOTE_01', from: '15550001234@c.us', fromMe: true, selectedOptions: ['Yes'] },
+        },
+      },
+      { event: 'poll.vote.failed', session: session.providerSessionName, payload: { id: 'VOTE_FAIL_01' } },
+    ];
+
+    for (const noise of noisePayloads) {
+      const signedNoise = signWahaBody(ctx.env.WAHA_WEBHOOK_SECRET, noise);
+      const res = await ctx.app.inject({
+        method: 'POST',
+        url: '/internal/webhooks/waha',
+        headers: { 'content-type': 'application/json', 'x-webhook-hmac': signedNoise.signature },
+        payload: signedNoise.rawBody,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().data).toEqual({ received: true, deduplicated: false });
+    }
+
+    const msgsAfterNoise = await ctx.db.select({ id: schema.messages.id }).from(schema.messages);
+    const outboxAfterNoise = await ctx.db
+      .select({ id: schema.outboxEvents.id })
+      .from(schema.outboxEvents);
+    expect(msgsAfterNoise.length).toBe(msgsBeforeNoise.length);
+    expect(outboxAfterNoise.length).toBe(outboxBeforeNoise.length);
   });
 });

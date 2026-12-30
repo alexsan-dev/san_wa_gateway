@@ -1,6 +1,6 @@
 {
   "name": "@san/contracts",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",
@@ -26,6 +26,6 @@
   },
   "devDependencies": {
     "@types/node": "^22.13.10",
-    "vitest": "^3.0.9"
+    "vitest": "^3.2.7"
   }
 }

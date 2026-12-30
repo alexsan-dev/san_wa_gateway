@@ -18,6 +18,10 @@ export const ErrorCodeSchema = z
     'INVALID_WEBHOOK_SIGNATURE',
     'TOTP_REQUIRED',
     'TOTP_INVALID',
+    'SSRF_BLOCKED',
+    'DRIVER_NOT_IMPLEMENTED',
+    'ACCOUNT_LOCKED',
+    'CSRF_REJECTED',
   ])
   .openapi('ErrorCode');
 
@@ -40,4 +44,8 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   INVALID_WEBHOOK_SIGNATURE: 401,
   TOTP_REQUIRED: 401,
   TOTP_INVALID: 401,
+  SSRF_BLOCKED: 422,
+  DRIVER_NOT_IMPLEMENTED: 501,
+  ACCOUNT_LOCKED: 429,
+  CSRF_REJECTED: 403,
 };

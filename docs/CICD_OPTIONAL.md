@@ -88,7 +88,7 @@ ssh -i ~/.ssh/san_wa_deploy <deploy-user>@your-vps.example.com "sudo -n /usr/loc
 | Secret | Value | Purpose |
 | :--- | :--- | :--- |
 | `VPS_HOST` | `your-vps.example.com` | Target VPS hostname or IP |
-| `VPS_USER` | `<deploy-user>` | Restricted non-root SSH deploy user (`sudoers` allows `/usr/local/sbin/san-wa *` only) |
+| `VPS_USER` | `<deploy-user>` | Restricted non-root SSH deploy user (`sudoers` allows explicit GHCR lifecycle commands only; `--build-local` requires root) |
 | `VPS_PORT` | `22` | SSH port |
 | `VPS_DOMAIN` | `wa.example.com` | Public HTTPS domain checked at `https://<VPS_DOMAIN>/health` |
 | `VPS_SSH_KEY` | Private key contents | Contents of `~/.ssh/san_wa_deploy` |
@@ -109,7 +109,7 @@ When pushing local edits without waiting for GitHub Actions:
 ./infra/scripts/deploy-vps.sh rollback
 ```
 
-`deploy-vps.sh deploy` transfers only clean source files (never overwriting `<APP_DIR>/shared/.env` or Docker volumes), invokes `sudo san-wa up <RELEASE_ID> --build-local`, verifies `https://<VPS_DOMAIN>/health`, and rolls back automatically on failure.
+`deploy-vps.sh deploy` triggers `sudo san-wa update --tag <IMAGE_TAG>` using prebuilt GHCR images (never handing writable Compose manifests or `--build-local` to non-root `sudo`), verifies `https://<VPS_DOMAIN>/health`, and rolls back automatically on failure.
 
 ---
 

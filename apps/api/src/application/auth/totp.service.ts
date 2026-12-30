@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import type { TotpSetupResponseData } from '@san/contracts';
-import argon2 from 'argon2';
 import { eq, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import {
@@ -10,9 +9,11 @@ import {
   hashRecoveryCode,
   verifyTotpCode,
 } from '../../domain/auth/totp.js';
+import { verifyPassword } from '../../infrastructure/crypto/password.js';
 import { decryptSecret, encryptSecret } from '../../infrastructure/crypto/secrets.js';
 import { schema, type DbClient } from '../../infrastructure/db/client.js';
 import { AppError } from '../../interfaces/http/errors/app-error.js';
+import type { AuthLockoutGuard } from './auth-lockout.js';
 
 const PENDING_SETUP_TTL_MS = 15 * 60 * 1000;
 const TOTP_REPLAY_TTL_SECONDS = 90;
@@ -27,7 +28,8 @@ export class TotpService {
   constructor(
     private readonly db: DbClient,
     private readonly redis: Redis,
-    private readonly encryptionKey: string
+    private readonly encryptionKey: string,
+    private readonly lockout?: AuthLockoutGuard
   ) {}
 
   private decryptStoredSecret(secretEnc: string): string {
@@ -77,7 +79,7 @@ export class TotpService {
     const secretEnc = encryptSecret(secretBase32, this.encryptionKey);
     const expiresAt = new Date(Date.now() + PENDING_SETUP_TTL_MS);
     const recoveryCodes = generateRecoveryCodes(8);
-    const recoveryHashes = recoveryCodes.map(hashRecoveryCode);
+    const recoveryHashes = recoveryCodes.map((c) => hashRecoveryCode(c, this.encryptionKey));
 
     await this.db.transaction(async (trx) => {
       await trx
@@ -115,31 +117,23 @@ export class TotpService {
   }
 
   async enableTotp(adminUserId: string, code: string, requestId: string): Promise<{ readonly totpEnabled: true }> {
-    const users = await this.db
-      .select()
-      .from(schema.adminUsers)
-      .where(eq(schema.adminUsers.id, adminUserId))
-      .limit(1);
+    await this.lockout?.assertNotLocked('totp', adminUserId);
+    const users = await this.db.select().from(schema.adminUsers).where(eq(schema.adminUsers.id, adminUserId)).limit(1);
     const user = users[0];
     if (!user) throw new AppError('UNAUTHORIZED', 'Administrator account not found.');
-    if (user.totpEnabled) {
-      throw new AppError('CONFLICT', 'Two-factor authentication is already enabled.');
-    }
-    if (
-      !user.totpPendingSecretEnc ||
-      !user.totpPendingExpiresAt ||
-      user.totpPendingExpiresAt.getTime() <= Date.now()
-    ) {
+    if (user.totpEnabled) throw new AppError('CONFLICT', 'Two-factor authentication is already enabled.');
+    if (!user.totpPendingSecretEnc || !user.totpPendingExpiresAt || user.totpPendingExpiresAt.getTime() <= Date.now()) {
       throw new AppError('TOTP_INVALID', 'Pending 2FA enrollment expired or was not initiated.');
     }
 
     const secretBase32 = this.decryptStoredSecret(user.totpPendingSecretEnc);
     const check = verifyTotpCode(secretBase32, code, { window: 1 });
     if (!check.valid || check.matchedStep === null) {
+      await this.lockout?.recordFailure('totp', adminUserId, this.db, { actorId: user.id, requestId });
       throw new AppError('TOTP_INVALID', 'Invalid 6-digit authenticator code.');
     }
-
     await this.claimStepOrThrow(user.id, check.matchedStep);
+    await this.lockout?.clearFailures('totp', adminUserId);
 
     await this.db.transaction(async (trx) => {
       await trx
@@ -171,41 +165,31 @@ export class TotpService {
     input: { readonly totpCode?: string; readonly recoveryCode?: string },
     requestId: string
   ): Promise<void> {
+    await this.lockout?.assertNotLocked('totp', user.id);
     if (input.totpCode) {
-      if (!user.totpSecretEnc) {
-        throw new AppError('INTERNAL_SERVER_ERROR', 'Missing TOTP secret for enabled 2FA account.');
-      }
+      if (!user.totpSecretEnc) throw new AppError('INTERNAL_SERVER_ERROR', 'Missing TOTP secret for enabled 2FA account.');
       const secretBase32 = this.decryptStoredSecret(user.totpSecretEnc);
       const check = verifyTotpCode(secretBase32, input.totpCode, { window: 1 });
       if (!check.valid || check.matchedStep === null) {
+        await this.lockout?.recordFailure('totp', user.id, this.db, { actorId: user.id, requestId });
         throw new AppError('TOTP_INVALID', 'Invalid two-factor authentication code.');
       }
       await this.claimStepOrThrow(user.id, check.matchedStep);
+      await this.lockout?.clearFailures('totp', user.id);
       return;
     }
 
     if (input.recoveryCode) {
-      const candidateHash = hashRecoveryCode(input.recoveryCode);
-      await this.db.transaction(async (trx) => {
-        const res = await trx.execute(
-          sql`SELECT totp_recovery_codes_hash FROM admin_users WHERE id = ${user.id}::uuid FOR UPDATE`
-        );
+      const candidateHash = hashRecoveryCode(input.recoveryCode, this.encryptionKey);
+      const legacyHash = hashRecoveryCode(input.recoveryCode);
+      const matched = await this.db.transaction(async (trx) => {
+        const res = await trx.execute(sql`SELECT totp_recovery_codes_hash FROM admin_users WHERE id = ${user.id}::uuid FOR UPDATE`);
         const row = res.rows[0] as { totp_recovery_codes_hash?: unknown } | undefined;
-        const storedHashes = Array.isArray(row?.totp_recovery_codes_hash)
-          ? row.totp_recovery_codes_hash.map(String)
-          : [];
-
-        const matchedIndex = storedHashes.findIndex((h) => constantTimeHexMatch(h, candidateHash));
-        if (matchedIndex === -1) {
-          throw new AppError('TOTP_INVALID', 'Invalid or already used recovery code.');
-        }
-
+        const storedHashes = Array.isArray(row?.totp_recovery_codes_hash) ? row.totp_recovery_codes_hash.map(String) : [];
+        const matchedIndex = storedHashes.findIndex((h) => constantTimeHexMatch(h, candidateHash) || constantTimeHexMatch(h, legacyHash));
+        if (matchedIndex === -1) return false;
         const remaining = storedHashes.filter((_, idx) => idx !== matchedIndex);
-        await trx
-          .update(schema.adminUsers)
-          .set({ totpRecoveryCodesHash: remaining })
-          .where(eq(schema.adminUsers.id, user.id));
-
+        await trx.update(schema.adminUsers).set({ totpRecoveryCodesHash: remaining }).where(eq(schema.adminUsers.id, user.id));
         await trx.insert(schema.auditLogs).values({
           actorType: 'admin',
           actorId: user.id,
@@ -215,7 +199,13 @@ export class TotpService {
           requestId,
           meta: { remainingRecoveryCodes: remaining.length },
         });
+        return true;
       });
+      if (!matched) {
+        await this.lockout?.recordFailure('totp', user.id, this.db, { actorId: user.id, requestId });
+        throw new AppError('TOTP_INVALID', 'Invalid or already used recovery code.');
+      }
+      await this.lockout?.clearFailures('totp', user.id);
       return;
     }
 
@@ -227,21 +217,16 @@ export class TotpService {
     input: { readonly currentPassword: string; readonly totpCode?: string; readonly recoveryCode?: string },
     requestId: string
   ): Promise<{ readonly totpEnabled: false }> {
-    const users = await this.db
-      .select()
-      .from(schema.adminUsers)
-      .where(eq(schema.adminUsers.id, adminUserId))
-      .limit(1);
+    await this.lockout?.assertNotLocked('password', adminUserId);
+    const users = await this.db.select().from(schema.adminUsers).where(eq(schema.adminUsers.id, adminUserId)).limit(1);
     const user = users[0];
     if (!user) throw new AppError('UNAUTHORIZED', 'Administrator account not found.');
 
-    const validPassword = await argon2.verify(user.passwordHash, input.currentPassword);
-    if (!validPassword) {
+    if (!(await verifyPassword(user.passwordHash, input.currentPassword))) {
+      await this.lockout?.recordFailure('password', adminUserId, this.db, { actorId: user.id, requestId });
       throw new AppError('UNAUTHORIZED', 'Current password is incorrect.');
     }
-    if (!user.totpEnabled) {
-      throw new AppError('CONFLICT', 'Two-factor authentication is not currently enabled.');
-    }
+    if (!user.totpEnabled) throw new AppError('CONFLICT', 'Two-factor authentication is not currently enabled.');
 
     await this.verifyForUser(user, input, requestId);
 

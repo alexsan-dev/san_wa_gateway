@@ -223,18 +223,24 @@ All production runtime variables live in `<APP_DIR>/shared/.env` (`chmod 600`, r
 | `POSTGRES_USER` | `san_wa` | Bundled PostgreSQL superuser & backup role |
 | `POSTGRES_PASSWORD` | `<random-48-hex>` | Bundled PostgreSQL password |
 | `POSTGRES_DB` | `san_whatsapp_api` | Bundled PostgreSQL database name |
+| `REDIS_PASSWORD` | `<random-48-hex>` | Password enabling `--requirepass` on bundled Redis 7 |
 | `DATABASE_URL` | `postgres://san_wa:<pw>@postgres:5432/san_whatsapp_api` | Drizzle ORM & API/worker PostgreSQL connection URI |
-| `REDIS_URL` | `redis://redis:6379/2` | BullMQ queues, distributed QR locks, rate limiting & TOTP anti-replay |
+| `REDIS_URL` | `redis://:<pw>@redis:6379/2` | BullMQ queues, distributed QR locks, rate limiting & TOTP anti-replay |
 | `NODE_ENV` | `production` | Fastify & Next.js production runtime mode |
 | `API_PORT` | `3333` | Internal Fastify HTTP/SSE listen port |
-| `API_HOST` | `0.0.0.0` | Container bind address inside Docker `internal`/`edge` networks |
-| `DASHBOARD_URL` | `https://wa.example.com` | Public dashboard origin used for CORS and `/pair#t=...` link generation |
+| `API_HOST` | `0.0.0.0` | Container bind address inside Docker `data_net`/`waha_net`/`edge` networks |
+| `DASHBOARD_URL` | `https://wa.example.com` | Public dashboard origin used for CORS, CSRF checks, and `/pair#t=...` link generation |
 | `API_PUBLIC_URL` | `https://wa.example.com` | Public base URL reported by system metadata |
 | `NEXT_PUBLIC_API_URL` | `""` | Empty string enables same-origin `/api/v1/*` requests for portable GHCR images |
 | `PROXY_BIND_ADDR` | `127.0.0.1` | Host loopback bind interface for container Nginx |
 | `PROXY_BIND_PORT` | `3000` | Host loopback port proxied by Nginx/Caddy/Traefik/CloudPanel |
-| `WA_DRIVER` | `waha_gows` | Reversible WhatsApp provider (`waha_gows` \| `baileys` \| `meta_cloud`) |
-| `WAHA_IMAGE` | `devlikeapro/waha:gows` | Sidecar WhatsApp engine image (swap to WAHA Plus for multi-number) |
+| `SSRF_ALLOW_PRIVATE_HTTP` | `false` | Blocks HTTP, loopback, RFC1918, link-local, and Docker DNS egress unless `true` (dev/tests only) |
+| `TRUST_PROXY_HOPS` | `2` | Trusted reverse proxy hop count (`2` for standalone Nginx or CloudPanel/Caddy/Traefik in front of the container proxy; `1` only if `api` is behind one proxy) or CIDR/IP list |
+| `AUTH_LOCKOUT_MAX_ATTEMPTS` | `5` | Consecutive failed login/2FA attempts before temporary account lockout (`429 ACCOUNT_LOCKED`) |
+| `AUTH_LOCKOUT_WINDOW_SECONDS` | `900` | Duration (seconds) of the Redis per-account lockout window |
+| `WA_DRIVER` | `waha_gows` | WhatsApp provider (`waha_gows` active; `baileys` and `meta_cloud` fail-closed roadmap placeholders) |
+| `WA_DEFAULT_PROVIDER_SESSION` | `default` | Default provider session name for WAHA Core single-session compatibility |
+| `WAHA_IMAGE` | `devlikeapro/waha:gows@sha256:...` | Pinned sidecar WhatsApp engine image (swap to WAHA Plus for multi-number) |
 | `WAHA_BASE_URL` | `http://waha:3000` | Internal Docker URL to WAHA engine |
 | `WAHA_API_KEY` | `<random-48-hex>` | Internal `X-Api-Key` header securing Fastify -> WAHA requests |
 | `WAHA_WEBHOOK_SECRET` | `<random-64-hex>` | HMAC SHA-256/512 secret verifying `/internal/webhooks/waha` events |

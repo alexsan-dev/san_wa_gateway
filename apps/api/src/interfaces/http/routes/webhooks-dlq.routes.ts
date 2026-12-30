@@ -99,7 +99,11 @@ export function registerWebhooksDlqRoutes(
       return row;
     });
 
-    await deps.queueManager.enqueueWebhookDelivery(replayed.id, 0);
+    const staleJob = await deps.queueManager.getWebhookQueue().getJob(`wh-${replayed.id}-a0`);
+    if (staleJob) {
+      await staleJob.remove().catch(() => {});
+    }
+    await deps.queueManager.enqueueWebhookDelivery(replayed.id, 0, 0);
     return sendSuccess(
       reply,
       req.sanRequestId,

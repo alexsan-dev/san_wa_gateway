@@ -1,67 +1,84 @@
-import type {
-  WaInboundEvent,
-  WaQrFrame,
-  WaSendMediaInput,
-  WaSendMenuInput,
-  WaSendPollInput,
-  WaSendResult,
-  WaSendTextInput,
-  WaSessionSnapshot,
-  WaStartSessionInput,
-  WhatsAppProviderPort,
+import {
+  ProviderRequestError,
+  type WaInboundEvent,
+  type WaQrFrame,
+  type WaSendMediaInput,
+  type WaSendMenuInput,
+  type WaSendPollInput,
+  type WaSendResult,
+  type WaSendTextInput,
+  type WaSessionSnapshot,
+  type WaStartSessionInput,
+  type WhatsAppProviderPort,
 } from '../../../domain/ports/whatsapp-provider.port.js';
+
+function disabledError(): ProviderRequestError {
+  return new ProviderRequestError(
+    'Meta Cloud API driver is disabled (roadmap/beta). Use WA_DRIVER=waha_gows.',
+    501,
+    'DRIVER_NOT_IMPLEMENTED'
+  );
+}
 
 export class MetaCloudAdapter implements WhatsAppProviderPort {
   readonly driverName = 'meta_cloud' as const;
 
-  async startSession(input: WaStartSessionInput): Promise<WaSessionSnapshot> {
-    return { sessionName: input.sessionName, status: 'active', phoneE164: null };
+  async startSession(_input: WaStartSessionInput): Promise<WaSessionSnapshot> {
+    throw disabledError();
   }
 
-  async stopSession(): Promise<void> {}
+  async stopSession(): Promise<void> {
+    throw disabledError();
+  }
 
-  async getSessionStatus(sessionName: string): Promise<WaSessionSnapshot> {
-    return { sessionName, status: 'active', phoneE164: null };
+  async getSessionStatus(_sessionName: string): Promise<WaSessionSnapshot> {
+    throw disabledError();
   }
 
   async getQrCode(): Promise<WaQrFrame | null> {
-    return null;
+    throw disabledError();
   }
 
-  async subscribeQr(): Promise<void> {}
-
-  async sendPresenceComposing(): Promise<void> {}
-
-  async sendText(input: WaSendTextInput): Promise<WaSendResult> {
-    return { providerMsgId: `meta_${input.sessionName}_${Date.now()}`, status: 'queued', timestamp: new Date() };
+  async subscribeQr(): Promise<void> {
+    throw disabledError();
   }
 
-  async sendMedia(input: WaSendMediaInput): Promise<WaSendResult> {
-    return { providerMsgId: `meta_media_${input.sessionName}_${Date.now()}`, status: 'queued', timestamp: new Date() };
+  async sendPresenceComposing(): Promise<void> {
+    throw disabledError();
   }
 
-  async sendPoll(input: WaSendPollInput): Promise<WaSendResult> {
-    return { providerMsgId: `meta_poll_${input.sessionName}_${Date.now()}`, status: 'queued', timestamp: new Date() };
+  async sendText(_input: WaSendTextInput): Promise<WaSendResult> {
+    throw disabledError();
   }
 
-  async sendMenu(input: WaSendMenuInput): Promise<WaSendResult> {
-    return { providerMsgId: `meta_menu_${input.sessionName}_${Date.now()}`, status: 'queued', timestamp: new Date() };
+  async sendMedia(_input: WaSendMediaInput): Promise<WaSendResult> {
+    throw disabledError();
   }
 
-  parseInboundWebhook(_headers: Record<string, string | string[] | undefined>, rawBody: string): WaInboundEvent {
-    const parsed = JSON.parse(rawBody) as { session?: string; payload?: Record<string, unknown> };
-    return {
-      kind: 'message.inbound',
-      sessionName: parsed.session ?? 'meta_cloud',
-      providerMsgId: String(parsed.payload?.id ?? `meta_in_${Date.now()}`),
-      fromJid: String(parsed.payload?.from ?? ''),
-      text: typeof parsed.payload?.body === 'string' ? parsed.payload.body : null,
-      rawPayload: parsed.payload ?? {},
-      occurredAt: new Date(),
-    };
+  async sendPoll(_input: WaSendPollInput): Promise<WaSendResult> {
+    throw disabledError();
+  }
+
+  async sendMenu(_input: WaSendMenuInput): Promise<WaSendResult> {
+    throw disabledError();
+  }
+
+  parseInboundWebhook(
+    _headers: Record<string, string | string[] | undefined>,
+    _rawBody: string
+  ): WaInboundEvent {
+    throw new ProviderRequestError(
+      'Meta Cloud API driver is disabled; inbound webhooks are rejected.',
+      401,
+      'INVALID_WEBHOOK_SIGNATURE'
+    );
   }
 
   async healthCheck() {
-    return { ok: true, driver: 'meta_cloud' as const, detail: 'Meta Cloud Phase 2 adapter ready' };
+    return {
+      ok: false,
+      driver: 'meta_cloud' as const,
+      detail: 'Driver disabled (roadmap/beta); set WA_DRIVER=waha_gows.',
+    };
   }
 }

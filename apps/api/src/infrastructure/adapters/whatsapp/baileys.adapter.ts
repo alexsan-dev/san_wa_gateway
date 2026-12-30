@@ -1,95 +1,88 @@
-import type {
-  WaInboundEvent,
-  WaQrFrame,
-  WaSendMediaInput,
-  WaSendMenuInput,
-  WaSendPollInput,
-  WaSendResult,
-  WaSendTextInput,
-  WaSessionSnapshot,
-  WaStartSessionInput,
-  WhatsAppProviderPort,
+import {
+  ProviderRequestError,
+  type WaInboundEvent,
+  type WaQrFrame,
+  type WaSendMediaInput,
+  type WaSendMenuInput,
+  type WaSendPollInput,
+  type WaSendResult,
+  type WaSendTextInput,
+  type WaSessionSnapshot,
+  type WaStartSessionInput,
+  type WhatsAppProviderPort,
 } from '../../../domain/ports/whatsapp-provider.port.js';
+
+function disabledError(): ProviderRequestError {
+  return new ProviderRequestError(
+    'Baileys driver is disabled (roadmap/beta). Use WA_DRIVER=waha_gows.',
+    501,
+    'DRIVER_NOT_IMPLEMENTED'
+  );
+}
 
 export class BaileysAdapter implements WhatsAppProviderPort {
   readonly driverName = 'baileys' as const;
-  private readonly sessions = new Map<string, WaSessionSnapshot>();
 
-  async startSession(input: WaStartSessionInput): Promise<WaSessionSnapshot> {
-    const snap: WaSessionSnapshot = {
-      sessionName: input.sessionName,
-      status: 'pairing',
-      phoneE164: null,
-    };
-    this.sessions.set(input.sessionName, snap);
-    return snap;
+  async startSession(_input: WaStartSessionInput): Promise<WaSessionSnapshot> {
+    throw disabledError();
   }
 
-  async stopSession(sessionName: string): Promise<void> {
-    this.sessions.set(sessionName, {
-      sessionName,
-      status: 'disconnected',
-      phoneE164: null,
-    });
+  async stopSession(_sessionName: string): Promise<void> {
+    throw disabledError();
   }
 
-  async getSessionStatus(sessionName: string): Promise<WaSessionSnapshot> {
-    return (
-      this.sessions.get(sessionName) ?? {
-        sessionName,
-        status: 'disconnected',
-        phoneE164: null,
-      }
-    );
+  async getSessionStatus(_sessionName: string): Promise<WaSessionSnapshot> {
+    throw disabledError();
   }
 
-  async getQrCode(sessionName: string): Promise<WaQrFrame | null> {
-    return { qrRaw: `baileys-qr:${sessionName}:${Date.now()}`, generatedAt: new Date() };
+  async getQrCode(_sessionName: string): Promise<WaQrFrame | null> {
+    throw disabledError();
   }
 
   async subscribeQr(
-    sessionName: string,
-    onFrame: (frame: WaQrFrame) => void,
-    signal: AbortSignal
+    _sessionName: string,
+    _onFrame: (frame: WaQrFrame) => void,
+    _signal: AbortSignal
   ): Promise<void> {
-    if (!signal.aborted) {
-      const frame = await this.getQrCode(sessionName);
-      if (frame) onFrame(frame);
-    }
+    throw disabledError();
   }
 
-  async sendPresenceComposing(): Promise<void> {}
-
-  async sendText(input: WaSendTextInput): Promise<WaSendResult> {
-    return { providerMsgId: `baileys_${input.sessionName}_${Date.now()}`, status: 'sent', timestamp: new Date() };
+  async sendPresenceComposing(): Promise<void> {
+    throw disabledError();
   }
 
-  async sendMedia(input: WaSendMediaInput): Promise<WaSendResult> {
-    return { providerMsgId: `baileys_media_${input.sessionName}_${Date.now()}`, status: 'sent', timestamp: new Date() };
+  async sendText(_input: WaSendTextInput): Promise<WaSendResult> {
+    throw disabledError();
   }
 
-  async sendPoll(input: WaSendPollInput): Promise<WaSendResult> {
-    return { providerMsgId: `baileys_poll_${input.sessionName}_${Date.now()}`, status: 'sent', timestamp: new Date() };
+  async sendMedia(_input: WaSendMediaInput): Promise<WaSendResult> {
+    throw disabledError();
   }
 
-  async sendMenu(input: WaSendMenuInput): Promise<WaSendResult> {
-    return { providerMsgId: `baileys_menu_${input.sessionName}_${Date.now()}`, status: 'sent', timestamp: new Date() };
+  async sendPoll(_input: WaSendPollInput): Promise<WaSendResult> {
+    throw disabledError();
   }
 
-  parseInboundWebhook(_headers: Record<string, string | string[] | undefined>, rawBody: string): WaInboundEvent {
-    const body = JSON.parse(rawBody) as { session?: string; payload?: Record<string, unknown> };
-    return {
-      kind: 'message.inbound',
-      sessionName: body.session ?? 'default',
-      providerMsgId: String(body.payload?.id ?? `baileys_in_${Date.now()}`),
-      fromJid: String(body.payload?.from ?? ''),
-      text: typeof body.payload?.body === 'string' ? body.payload.body : null,
-      rawPayload: body.payload ?? {},
-      occurredAt: new Date(),
-    };
+  async sendMenu(_input: WaSendMenuInput): Promise<WaSendResult> {
+    throw disabledError();
+  }
+
+  parseInboundWebhook(
+    _headers: Record<string, string | string[] | undefined>,
+    _rawBody: string
+  ): WaInboundEvent {
+    throw new ProviderRequestError(
+      'Baileys driver is disabled; inbound webhooks are rejected.',
+      401,
+      'INVALID_WEBHOOK_SIGNATURE'
+    );
   }
 
   async healthCheck() {
-    return { ok: true, driver: 'baileys' as const, detail: 'Baileys fallback adapter ready' };
+    return {
+      ok: false,
+      driver: 'baileys' as const,
+      detail: 'Driver disabled (roadmap/beta); set WA_DRIVER=waha_gows.',
+    };
   }
 }

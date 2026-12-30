@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { CreateSessionForm } from '../components/sessions/create-session-form';
 import {
   ColdSkeletonRows,
   EmptyStateView,
@@ -8,6 +9,7 @@ import {
   RevalidatingPill,
   StatusBadge,
 } from '../components/ui/state-views';
+import { ApiClientError } from '../lib/api-client';
 
 describe('5 Non-Destructive UI States & Accessibility Primitives', () => {
   it('renders Empty, Cold Skeleton, Populated + non-destructive Revalidating/Offline, and Actionable Error states', () => {
@@ -71,5 +73,20 @@ describe('5 Non-Destructive UI States & Accessibility Primitives', () => {
     expect(screen.getByText('Refreshing...')).toBeInTheDocument();
     expect(screen.getByText('Session Shop')).toBeInTheDocument();
     expect(screen.getByText('Session Support')).toBeInTheDocument();
+  });
+
+  it('displays localized security error code hints and disables roadmap WhatsApp drivers', () => {
+    const { rerender } = render(
+      <ErrorBanner error={new ApiClientError(422, 'SSRF_BLOCKED', 'Blocked loopback')} />
+    );
+    expect(screen.getByText(/outbound SSRF security policy/i)).toBeInTheDocument();
+    expect(screen.getByText(/SSRF_BLOCKED: Blocked loopback/)).toBeInTheDocument();
+
+    rerender(<ErrorBanner error={new ApiClientError(429, 'ACCOUNT_LOCKED', 'Locked')} />);
+    expect(screen.getByText(/temporarily locked after repeated failed attempts/i)).toBeInTheDocument();
+
+    rerender(<CreateSessionForm onCreated={async () => {}} onError={vi.fn()} />);
+    expect(screen.getByRole('option', { name: /Baileys/i })).toBeDisabled();
+    expect(screen.getByRole('option', { name: /Meta Cloud API/i })).toBeDisabled();
   });
 });

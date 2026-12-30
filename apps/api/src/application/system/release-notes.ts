@@ -1,8 +1,17 @@
 import type { ReleaseNoteEntryDto } from '@san/contracts';
 
-export const GATEWAY_VERSION = '0.2.2';
+export const GATEWAY_VERSION = '0.3.0';
 
 export const RELEASE_NOTES: ReleaseNoteEntryDto[] = [
+  {
+    version: '0.3.0',
+    date: '2026-12-30',
+    highlights: [
+      'Security hardening: DNS-pinned SSRF egress guard (422 SSRF_BLOCKED), CSRF protection (403 CSRF_REJECTED), Redis login lockout (429 ACCOUNT_LOCKED), Argon2id concurrency cap, session rotation on password change, fail-closed production secret checks, and hardened Docker Compose / proxy templates.',
+      'Daily ops hardening: fixed san-wa doctor PostgreSQL/Redis checks, enforced root:root ownership boundaries on APP_DIR and sudoers, added logrotate rules, and shipped migration 0002 indexes and per-app idempotency constraints.',
+      'WAHA GOWS inbound fix: nested poll.vote parsing, resilient stanza-ID lookup for pollMessageId across @lid/@c.us, _data.Info.SenderAlt phone JID resolution, and filtering of fromMe/reaction/broadcast/newsletter noise.',
+    ],
+  },
   {
     version: '0.2.2',
     date: '2026-12-13',

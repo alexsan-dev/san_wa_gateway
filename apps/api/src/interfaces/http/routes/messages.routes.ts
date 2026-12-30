@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 import { SendMessageService } from '../../../application/messaging/send-message.service.js';
+import type { AppEnv } from '../../../infrastructure/config/env.js';
 import type { DbClient } from '../../../infrastructure/db/client.js';
 import type { QueueManager } from '../../../infrastructure/queue/queues.js';
 import { buildRequireApiKey } from '../plugins/auth.js';
@@ -13,9 +14,14 @@ const idParam = z.object({ id: z.string().uuid() });
 
 export function registerMessagesRoutes(
   app: FastifyInstance,
-  deps: { db: DbClient; redis: Redis; queueManager: QueueManager }
+  deps: { db: DbClient; redis: Redis; env?: Pick<AppEnv, 'SSRF_ALLOW_PRIVATE_HTTP'>; queueManager: QueueManager }
 ): void {
-  const service = new SendMessageService(deps.db, deps.redis, deps.queueManager);
+  const service = new SendMessageService(
+    deps.db,
+    deps.redis,
+    deps.queueManager,
+    deps.env?.SSRF_ALLOW_PRIVATE_HTTP ?? false
+  );
   const requireWriteKey = buildRequireApiKey(deps.db, 'messages:write', deps.redis);
   const requireReadKey = buildRequireApiKey(deps.db, 'messages:read', deps.redis);
   const idem = createIdempotencyHooks(deps.redis);

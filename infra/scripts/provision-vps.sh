@@ -100,7 +100,7 @@ fi
 [[ -n "${DEPLOY_KEY}" && -f "${DEPLOY_KEY}" ]] || die "Deploy SSH private key not found (--deploy-key)."
 [[ -f "${DEPLOY_KEY}.pub" ]] || die "Public key missing: ${DEPLOY_KEY}.pub"
 
-for asset in san-wa san-wa-deploy san-wa.service san-wa-backup.cron nginx-site.conf.template bootstrap-vps.sh; do
+for asset in san-wa san-wa-deploy san-wa.service san-wa-backup.cron san-wa-backup.logrotate nginx-site.conf.template bootstrap-vps.sh; do
   [[ -f "${ASSETS_DIR}/${asset}" ]] || die "Missing asset: ${ASSETS_DIR}/${asset}"
 done
 
@@ -108,15 +108,17 @@ if [[ -z "${ADMIN_PASSWORD}" ]]; then
   ADMIN_PASSWORD="$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | cut -c1-24)"
 fi
 POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+REDIS_PASSWORD="$(openssl rand -hex 24)"
 WAHA_API_KEY="$(openssl rand -hex 24)"
 WAHA_WEBHOOK_SECRET="$(openssl rand -hex 32)"
 ENCRYPTION_KEY="$(openssl rand -hex 32)"
 DATABASE_URL_VAL="postgres://san_wa:${POSTGRES_PASSWORD}@postgres:5432/san_whatsapp_api"
-REDIS_URL_VAL="redis://redis:6379/2"
+REDIS_URL_VAL="redis://:${REDIS_PASSWORD}@redis:6379/2"
 
 render_env() {
   local output="$1"
   POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
+  REDIS_PASSWORD="${REDIS_PASSWORD}" \
   DATABASE_URL_VAL="${DATABASE_URL_VAL}" \
   REDIS_URL_VAL="${REDIS_URL_VAL}" \
   DOMAIN="${DOMAIN}" \
@@ -137,6 +139,7 @@ render_env() {
       line = $0
       line = sub_lit(line, "__COMPOSE_PROFILES__", "bundled-postgres,bundled-redis")
       line = sub_lit(line, "__POSTGRES_PASSWORD__", ENVIRON["POSTGRES_PASSWORD"])
+      line = sub_lit(line, "__REDIS_PASSWORD__", ENVIRON["REDIS_PASSWORD"])
       line = sub_lit(line, "__DATABASE_URL__", ENVIRON["DATABASE_URL_VAL"])
       line = sub_lit(line, "__REDIS_URL__", ENVIRON["REDIS_URL_VAL"])
       line = sub_lit(line, "__DOMAIN__", ENVIRON["DOMAIN"])
@@ -166,14 +169,14 @@ cleanup() {
 trap cleanup EXIT
 
 cp "${ASSETS_DIR}/san-wa" "${ASSETS_DIR}/san-wa-deploy" "${ASSETS_DIR}/san-wa.service" \
-  "${ASSETS_DIR}/san-wa-backup.cron" "${ASSETS_DIR}/nginx-site.conf.template" \
+  "${ASSETS_DIR}/san-wa-backup.cron" "${ASSETS_DIR}/san-wa-backup.logrotate" "${ASSETS_DIR}/nginx-site.conf.template" \
   "${ASSETS_DIR}/bootstrap-vps.sh" "${TMP_DIR}/"
 cp "${DEPLOY_KEY}.pub" "${TMP_DIR}/deploy_key.pub"
 render_env "${TMP_DIR}/production.env"
 
 if [[ "${DRY_RUN}" -eq 1 ]]; then
   log "DRY RUN - no SSH connection made."
-  sed -E 's/^(POSTGRES_PASSWORD|DATABASE_URL|REDIS_URL|WAHA_API_KEY|WAHA_WEBHOOK_SECRET|ENCRYPTION_KEY|ADMIN_SEED_PASSWORD)=.*$/\1=<redacted>/' "${TMP_DIR}/production.env"
+  sed -E 's/^(POSTGRES_PASSWORD|REDIS_PASSWORD|DATABASE_URL|REDIS_URL|WAHA_API_KEY|WAHA_WEBHOOK_SECRET|ENCRYPTION_KEY|ADMIN_SEED_PASSWORD)=.*$/\1=<redacted>/' "${TMP_DIR}/production.env"
   bash "${TMP_DIR}/bootstrap-vps.sh" --dry-run --deploy-user "${DEPLOY_USER}" --domain "${DOMAIN}" \
     --app-dir "${APP_DIR:-/home/${DEPLOY_USER}}" --proxy-port "${PROXY_PORT}" \
     --env-file "${TMP_DIR}/production.env" --deploy-pubkey "${TMP_DIR}/deploy_key.pub"
@@ -188,9 +191,10 @@ if [[ "${REMOTE_UID}" != "0" ]]; then
   REMOTE_PRIV="sudo -n"
 fi
 
-REMOTE_TMP="/tmp/san-wa-provision-$(date -u +%Y%m%d_%H%M%S)_$$"
+REMOTE_TMP="$(ssh "${ROOT_SSH_OPTS[@]}" "${ROOT_USER}@${HOST}" "mktemp -d /tmp/san-wa-provision.XXXXXX")"
+[[ -n "${REMOTE_TMP}" && "${REMOTE_TMP}" =~ ^/tmp/san-wa-provision\.[A-Za-z0-9]+$ ]] || die "Failed to create secure remote temp directory."
 tar -C "${TMP_DIR}" -czf - . | ssh "${ROOT_SSH_OPTS[@]}" "${ROOT_USER}@${HOST}" \
-  "install -d -m 700 '${REMOTE_TMP}' && tar -xzf - -C '${REMOTE_TMP}'" || die "Asset upload failed."
+  "chmod 700 '${REMOTE_TMP}' && tar -xzf - -C '${REMOTE_TMP}'" || die "Asset upload failed."
 
 remote_args=(
   --deploy-user "${DEPLOY_USER}" --domain "${DOMAIN}" --proxy-port "${PROXY_PORT}"

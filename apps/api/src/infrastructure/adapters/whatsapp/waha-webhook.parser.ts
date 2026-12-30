@@ -6,9 +6,78 @@ import {
 } from '../../../domain/ports/whatsapp-provider.port.js';
 import { verifyHmac } from '../../crypto/secrets.js';
 
+function asRecord(val: unknown): Record<string, unknown> | undefined {
+  return val && typeof val === 'object' && !Array.isArray(val)
+    ? (val as Record<string, unknown>)
+    : undefined;
+}
+
+function asString(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export function normalizeWahaJid(to: string): string {
-  if (to.includes('@')) return to;
-  return `${to.replace(/^\+/, '')}@c.us`;
+  const trimmed = to.trim();
+  if (!trimmed) return '';
+  const phoneMatch = trimmed.match(/^(\d+)(?::\d+)?@(?:s\.whatsapp\.net|c\.us)$/i);
+  if (phoneMatch?.[1]) return `${phoneMatch[1]}@c.us`;
+  if (trimmed.includes('@')) return trimmed;
+  return `${trimmed.replace(/^\+/, '')}@c.us`;
+}
+
+function normalizePhoneJid(raw: unknown): string | null {
+  const value = asString(raw);
+  if (!value) return null;
+  const match = value.match(/^(\d{5,20})(?::\d+)?@(?:s\.whatsapp\.net|c\.us)$/i);
+  return match?.[1] ? `${match[1]}@c.us` : null;
+}
+
+function isIgnoredChatJid(jid: string): boolean {
+  const lower = jid.trim().toLowerCase();
+  return (
+    lower === 'status@broadcast' ||
+    lower.endsWith('@broadcast') ||
+    lower.endsWith('@newsletter')
+  );
+}
+
+function resolveWahaSenderJid(
+  rawFrom: string,
+  rawData: Record<string, unknown> | undefined
+): string {
+  const primary = normalizeWahaJid(rawFrom);
+  const info = asRecord(rawData?.Info);
+  const isGroup = info?.IsGroup === true || primary.endsWith('@g.us');
+  if (!isGroup && (!primary || primary.endsWith('@lid'))) {
+    const alt = normalizePhoneJid(info?.SenderAlt) ?? normalizePhoneJid(info?.Chat);
+    if (alt) return alt;
+  }
+  return primary;
+}
+
+function extractPollStanzaId(
+  pollProviderMsgId: string,
+  rawData: Record<string, unknown> | undefined
+): string | null {
+  const pollCreationKey = asRecord(
+    asRecord(asRecord(rawData?.Message)?.pollUpdateMessage)?.pollCreationMessageKey
+  );
+  const keyId = asString(pollCreationKey?.ID);
+  if (keyId) return keyId;
+
+  const serializedMatch = pollProviderMsgId.match(/^(?:true|false)_[^_]+_([^_]+)(?:_.*)?$/i);
+  if (serializedMatch?.[1]) return serializedMatch[1];
+
+  if (
+    pollProviderMsgId &&
+    !pollProviderMsgId.includes('_') &&
+    !pollProviderMsgId.includes('@')
+  ) {
+    return pollProviderMsgId;
+  }
+  return null;
 }
 
 export function toE164(rawId?: string | null): string | null {
@@ -57,30 +126,110 @@ export function parseWahaInboundWebhook(
   }
 
   if (envelope.event === 'poll.vote') {
-    const vote = (payload.vote as { selectedOptions?: string[] } | undefined) ?? {};
-    const pollMsg = (payload.pollMessageKey as { id?: string } | undefined) ?? {};
+    const vote = asRecord(payload.vote);
+    const poll = asRecord(payload.poll);
+    const pollMsg = asRecord(payload.pollMessageKey);
+    const rawData = asRecord(payload._data);
+    const info = asRecord(rawData?.Info);
+
+    if (vote?.fromMe === true || payload.fromMe === true || info?.IsFromMe === true) {
+      return {
+        kind: 'ignored',
+        sessionName: envelope.session,
+        reason: 'from_me',
+        occurredAt: new Date(),
+      };
+    }
+
+    const rawVoteFrom =
+      asString(vote?.from) ?? asString(payload.from) ?? asString(payload.sender) ?? '';
+    if (isIgnoredChatJid(rawVoteFrom) || isIgnoredChatJid(asString(info?.Chat) ?? '')) {
+      return {
+        kind: 'ignored',
+        sessionName: envelope.session,
+        reason: 'non_chat_jid',
+        occurredAt: new Date(),
+      };
+    }
+
+    const fromJid = resolveWahaSenderJid(rawVoteFrom, rawData);
+    const providerMsgId =
+      asString(vote?.id) ?? asString(payload.id) ?? asString(info?.ID) ?? `vote_${Date.now()}`;
+    const pollProviderMsgId =
+      asString(payload.pollProviderMsgId) ??
+      asString(poll?.id) ??
+      asString(pollMsg?.id) ??
+      asString(payload.pollId) ??
+      '';
+    const pollStanzaId = extractPollStanzaId(pollProviderMsgId, rawData);
+    const pollQuestion =
+      asString(asRecord(poll?.poll)?.name) ?? asString(payload.pollQuestion) ?? null;
+    const selectedOptions = Array.isArray(vote?.selectedOptions)
+      ? vote.selectedOptions.map(String)
+      : Array.isArray(payload.selectedOptions)
+        ? payload.selectedOptions.map(String)
+        : [];
+
     return {
       kind: 'poll.vote',
       sessionName: envelope.session,
-      providerMsgId: String(payload.id ?? `vote_${Date.now()}`),
-      pollProviderMsgId: String(payload.pollProviderMsgId ?? pollMsg.id ?? ''),
-      fromJid: normalizeWahaJid(String(payload.from ?? '')),
-      selectedOptions: Array.isArray(vote.selectedOptions)
-        ? vote.selectedOptions.map(String)
-        : Array.isArray(payload.selectedOptions)
-          ? payload.selectedOptions.map(String)
-          : [],
+      providerMsgId,
+      pollProviderMsgId,
+      pollStanzaId,
+      pollQuestion,
+      fromJid,
+      selectedOptions,
+      occurredAt: new Date(),
+    };
+  }
+
+  if (envelope.event === 'message' || envelope.event === 'message.any') {
+    const rawData = asRecord(payload._data);
+    const info = asRecord(rawData?.Info);
+    if (payload.fromMe === true || info?.IsFromMe === true) {
+      return {
+        kind: 'ignored',
+        sessionName: envelope.session,
+        reason: 'from_me',
+        occurredAt: new Date(),
+      };
+    }
+
+    const rawFrom = asString(payload.from) ?? '';
+    if (isIgnoredChatJid(rawFrom) || isIgnoredChatJid(asString(info?.Chat) ?? '')) {
+      return {
+        kind: 'ignored',
+        sessionName: envelope.session,
+        reason: 'non_chat_jid',
+        occurredAt: new Date(),
+      };
+    }
+
+    const fromJid = resolveWahaSenderJid(rawFrom, rawData);
+    if (!fromJid) {
+      return {
+        kind: 'ignored',
+        sessionName: envelope.session,
+        reason: 'missing_sender',
+        occurredAt: new Date(),
+      };
+    }
+
+    return {
+      kind: 'message.inbound',
+      sessionName: envelope.session,
+      providerMsgId: asString(payload.id) ?? `in_${Date.now()}`,
+      fromJid,
+      text: typeof payload.body === 'string' ? payload.body : null,
+      rawPayload: payload,
       occurredAt: new Date(),
     };
   }
 
   return {
-    kind: 'message.inbound',
+    kind: 'ignored',
     sessionName: envelope.session,
-    providerMsgId: String(payload.id ?? `in_${Date.now()}`),
-    fromJid: normalizeWahaJid(String(payload.from ?? '')),
-    text: typeof payload.body === 'string' ? payload.body : null,
-    rawPayload: payload,
+    reason: `unsupported_event:${envelope.event}`,
     occurredAt: new Date(),
   };
 }

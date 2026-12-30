@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n/i18n-context';
+import { ApiClientError } from '../../lib/api-client';
 
 export function StatusBadge({
   status,
@@ -113,6 +114,9 @@ export function ErrorBanner({
 }) {
   const { t } = useI18n();
   if (!error) return null;
+  const codeMap = t.common.errorCodes as Record<string, string>;
+  const localizedHint =
+    error instanceof ApiClientError && codeMap[error.code] ? codeMap[error.code] : null;
   return (
     <div
       role="alert"
@@ -120,7 +124,12 @@ export function ErrorBanner({
     >
       <div>
         <p className="font-semibold text-error">{t.common.states.errorTitle}</p>
-        <p className="text-xs text-on-surface-muted">{error.message}</p>
+        <p className="text-xs text-on-surface-muted">{localizedHint ?? error.message}</p>
+        {localizedHint ? (
+          <p className="mt-0.5 font-mono text-[11px] text-on-surface-muted/80">
+            {error instanceof ApiClientError ? `${error.code}: ${error.message}` : error.message}
+          </p>
+        ) : null}
       </div>
       {onRetry ? (
         <button

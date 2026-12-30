@@ -7,7 +7,9 @@ import type {
   ToggleFlowRequest,
 } from '@san/contracts';
 import { count, desc, eq } from 'drizzle-orm';
+import { isSafeRegexPattern } from '../../domain/fsm/evaluator.js';
 import { schema, type DbClient } from '../../infrastructure/db/client.js';
+import { assertSafeEgressUrl } from '../../infrastructure/security/ssrf-guard.js';
 import { AppError } from '../../interfaces/http/errors/app-error.js';
 
 function toFlowVersionDto(row: typeof schema.flowVersions.$inferSelect): FlowVersionDto {
@@ -37,7 +39,26 @@ function toFlowDto(
 }
 
 export class FlowsService {
-  constructor(private readonly db: DbClient) {}
+  constructor(
+    private readonly db: DbClient,
+    private readonly allowPrivateHttp = false
+  ) {}
+
+  private async validateFlowDefinition(def: FlowDefinition): Promise<void> {
+    for (const trig of def.triggers) {
+      if (trig.type === 'regex' && !isSafeRegexPattern(trig.pattern)) {
+        throw new AppError('VALIDATION_FAILED', `Unsafe or invalid regex trigger pattern: ${trig.pattern}`);
+      }
+    }
+    for (const state of Object.values(def.states)) {
+      const actions = [...(state.onEnter ?? []), ...state.transitions.flatMap((t) => t.actions ?? [])];
+      for (const action of actions) {
+        if (action.type === 'webhook_call' && action.url) {
+          await assertSafeEgressUrl(action.url, { allowPrivateHttp: this.allowPrivateHttp });
+        }
+      }
+    }
+  }
 
   async listFlows(
     page: number,
@@ -73,6 +94,7 @@ export class FlowsService {
     actorId: string,
     requestId: string
   ): Promise<FlowDto> {
+    await this.validateFlowDefinition(input.definition);
     const appRows = await this.db
       .select({ id: schema.apps.id })
       .from(schema.apps)
@@ -151,6 +173,7 @@ export class FlowsService {
     actorId: string,
     requestId: string
   ): Promise<FlowVersionDto> {
+    await this.validateFlowDefinition(input.definition);
     const existing = await this.db
       .select()
       .from(schema.flows)

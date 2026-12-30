@@ -121,6 +121,10 @@ components:
         - INVALID_WEBHOOK_SIGNATURE
         - TOTP_REQUIRED
         - TOTP_INVALID
+        - SSRF_BLOCKED
+        - DRIVER_NOT_IMPLEMENTED
+        - ACCOUNT_LOCKED
+        - CSRF_REJECTED
     ErrorBody:
       type: object
       properties:
@@ -189,6 +193,13 @@ components:
       enum:
         - active
         - suspended
+    ExternalHttpUrl:
+      type:
+        - string
+        - "null"
+      maxLength: 2048
+      format: uri
+      example: https://hooks.example.com/whatsapp
     AppDto:
       type: object
       properties:
@@ -202,10 +213,7 @@ components:
         status:
           $ref: "#/components/schemas/AppStatus"
         webhookUrl:
-          type:
-            - string
-            - "null"
-          format: uri
+          $ref: "#/components/schemas/ExternalHttpUrl"
         hasWebhookSecret:
           type: boolean
         createdAt:
@@ -231,10 +239,7 @@ components:
           minLength: 2
           maxLength: 120
         webhookUrl:
-          type:
-            - string
-            - "null"
-          format: uri
+          $ref: "#/components/schemas/ExternalHttpUrl"
         webhookSecret:
           type: string
           minLength: 16
@@ -251,10 +256,7 @@ components:
         status:
           $ref: "#/components/schemas/AppStatus"
         webhookUrl:
-          type:
-            - string
-            - "null"
-          format: uri
+          $ref: "#/components/schemas/ExternalHttpUrl"
         webhookSecret:
           type: string
           minLength: 16
@@ -454,6 +456,13 @@ components:
         - timelockUntil
         - hasProxy
         - createdAt
+    ProxyUrl:
+      type:
+        - string
+        - "null"
+      maxLength: 2048
+      format: uri
+      example: socks5://user:pass@proxy.example.com:1080
     CreateSessionRequest:
       type: object
       properties:
@@ -469,10 +478,7 @@ components:
             - $ref: "#/components/schemas/WaDriver"
             - default: waha_gows
         proxyUrl:
-          type:
-            - string
-            - "null"
-          format: uri
+          $ref: "#/components/schemas/ProxyUrl"
       required:
         - label
     UpdateSessionRequest:
@@ -489,10 +495,7 @@ components:
             - active
             - paused
         proxyUrl:
-          type:
-            - string
-            - "null"
-          format: uri
+          $ref: "#/components/schemas/ProxyUrl"
     CreatePairingLinkResponseData:
       type: object
       properties:
@@ -841,8 +844,9 @@ components:
                   enum:
                     - media
                 mediaUrl:
-                  type: string
-                  format: uri
+                  allOf:
+                    - $ref: "#/components/schemas/ExternalHttpUrl"
+                    - type: string
                 mimeType:
                   type: string
                   minLength: 3
@@ -1101,8 +1105,9 @@ components:
               minLength: 1
               maxLength: 100
             url:
-              type: string
-              format: uri
+              allOf:
+                - $ref: "#/components/schemas/ExternalHttpUrl"
+                - type: string
             timeoutMs:
               type: integer
               minimum: 500
@@ -1173,6 +1178,7 @@ components:
           items:
             $ref: "#/components/schemas/FlowTrigger"
           minItems: 1
+          maxItems: 50
         states:
           type: object
           additionalProperties:

@@ -78,9 +78,13 @@ describe('Domain Pure RFC 6238 TOTP & Recovery Codes', () => {
     expect(codes).toHaveLength(8);
     expect(new Set(codes).size).toBe(8);
     for (const code of codes) {
-      expect(code).toMatch(/^[23456789A-HJ-NP-Z]{4}-[23456789A-HJ-NP-Z]{4}$/);
-      expect(hashRecoveryCode(code.toLowerCase().replace('-', ''))).toBe(hashRecoveryCode(code));
-      expect(normalizeRecoveryCode(` ${code.toLowerCase()} `)).toHaveLength(8);
+      expect(code).toMatch(/^[23456789A-HJ-NP-Z]{4}-[23456789A-HJ-NP-Z]{4}-[23456789A-HJ-NP-Z]{4}-[23456789A-HJ-NP-Z]{4}$/);
+      expect(hashRecoveryCode(code.toLowerCase().replace(/-/g, ''))).toBe(hashRecoveryCode(code));
+      expect(hashRecoveryCode(code, 'test-hmac-key')).toBe(
+        hashRecoveryCode(code.toLowerCase().replace(/-/g, ''), 'test-hmac-key')
+      );
+      expect(hashRecoveryCode(code, 'test-hmac-key')).not.toBe(hashRecoveryCode(code));
+      expect(normalizeRecoveryCode(` ${code.toLowerCase()} `)).toHaveLength(16);
     }
   });
 });

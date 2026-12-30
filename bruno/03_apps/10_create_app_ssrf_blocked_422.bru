@@ -1,0 +1,29 @@
+meta {
+  name: Reject non-HTTP webhook URL (422)
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/api/v1/apps
+  body: json
+  auth: none
+}
+
+headers {
+  Cookie: {{adminCookie}}
+  Origin: http://localhost:3000
+}
+
+body:json {
+  {
+    "name": "SSRF Negative Test",
+    "webhookUrl": "gopher://example.com/1"
+  }
+}
+
+assert {
+  res.status: eq 422
+  res.body.success: eq false
+  res.body.error.code: eq VALIDATION_FAILED
+}

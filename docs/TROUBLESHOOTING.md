@@ -86,6 +86,16 @@
 - **Cause:** `REDIS_URL` unreachable, or `maxmemory-policy` is not `noeviction` (required by BullMQ queues and locks).
 - **Fix:** `redis-cli -u "$REDIS_URL" CONFIG GET maxmemory-policy` must report `noeviction`; see [EXTERNAL_SERVICES.md](./EXTERNAL_SERVICES.md).
 
+<a id="err-redis-auth"></a>
+### `[ERR_REDIS_AUTH]` Redis Authentication Required (`NOAUTH` / `WRONGPASS`)
+- **Cause:** Bundled Redis has `REDIS_PASSWORD` enabled via `--requirepass`, or `REDIS_URL` does not match `REDIS_PASSWORD`.
+- **Fix:** Ensure `REDIS_URL=redis://:<REDIS_PASSWORD>@redis:6379/2` matches `REDIS_PASSWORD` in `<APP_DIR>/shared/.env`, then run `sudo san-wa restart` and `sudo san-wa doctor`. (Older `san-wa doctor` builds ran probes from `/app` instead of `-w /app/apps/api`, producing false `ERR_MODULE_NOT_FOUND: pg` errors; upgrade `san-wa` to fix.)
+
+<a id="err-insecure-prod-defaults"></a>
+### `[ERR_INSECURE_PROD_DEFAULTS]` Development Default Secrets Rejected in Production
+- **Cause:** `NODE_ENV=production` refuses to boot with default development values for `WAHA_API_KEY`, `WAHA_WEBHOOK_SECRET`, `ADMIN_SEED_PASSWORD`, or `ENCRYPTION_KEY`.
+- **Fix:** Generate unique secrets in `<APP_DIR>/shared/.env` (or run `sudo ./install.sh --reset-env`), then restart the stack with `sudo san-wa restart`.
+
 <a id="err-tls"></a>
 ### `[ERR_TLS]` TLS Certificate Not Issued
 - **Symptom:** Browser TLS warning or `NXDOMAIN` during Let's Encrypt issuance.

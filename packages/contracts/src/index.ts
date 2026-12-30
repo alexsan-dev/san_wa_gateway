@@ -1,5 +1,6 @@
 export * from './errors.js';
 export * from './envelope.js';
+export * from './schemas/url.js';
 export * from './schemas/auth.js';
 export * from './schemas/apps.js';
 export * from './schemas/sessions.js';

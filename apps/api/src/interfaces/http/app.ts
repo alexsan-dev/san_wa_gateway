@@ -4,7 +4,7 @@ import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import { sql } from 'drizzle-orm';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { WhatsAppProviderPort } from '../../domain/ports/whatsapp-provider.port.js';
 import type { AppEnv } from '../../infrastructure/config/env.js';
@@ -12,6 +12,7 @@ import type { DbClient } from '../../infrastructure/db/client.js';
 import type { QueueManager } from '../../infrastructure/queue/queues.js';
 import { buildAllowedOrigins } from './plugins/cors-sse.js';
 import { registerErrorHandlers } from './plugins/error-handler.js';
+import { buildCsrfPreHandler, parseTrustProxy } from './plugins/security.js';
 import { registerAppsRoutes } from './routes/apps.routes.js';
 import { registerAuthRoutes } from './routes/auth.routes.js';
 import { registerFlowsRoutes } from './routes/flows.routes.js';
@@ -34,8 +35,8 @@ export interface BuildAppDependencies {
 }
 
 export async function buildApp(deps: BuildAppDependencies): Promise<FastifyInstance> {
-  const app = Fastify({
-    trustProxy: true,
+  const fastifyOpts: FastifyServerOptions = {
+    trustProxy: parseTrustProxy(deps.env.TRUST_PROXY_HOPS),
     logger: {
       level: deps.logLevel ?? (deps.env.NODE_ENV === 'test' ? 'silent' : 'info'),
       redact: {
@@ -63,11 +64,19 @@ export async function buildApp(deps: BuildAppDependencies): Promise<FastifyInsta
           'req.body.token',
           'body.proxyUrl',
           'req.body.proxyUrl',
+          'body.to',
+          'req.body.to',
+          'body.payload.text',
+          'req.body.payload.text',
+          'body.email',
+          'req.body.email',
+          'res.body',
         ],
         censor: '[REDACTED]',
       },
     },
-  });
+  };
+  const app: FastifyInstance = Fastify(fastifyOpts);
 
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
     const raw = typeof body === 'string' ? body : body.toString('utf8');
@@ -81,11 +90,6 @@ export async function buildApp(deps: BuildAppDependencies): Promise<FastifyInsta
     } catch (err) {
       done(err as Error, undefined);
     }
-  });
-
-  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => {
-    const raw = typeof body === 'string' ? body : body.toString('utf8');
-    done(null, raw.length > 0 ? Object.fromEntries(new URLSearchParams(raw)) : undefined);
   });
 
   app.addHook('onRequest', async (req, reply) => {
@@ -106,6 +110,7 @@ export async function buildApp(deps: BuildAppDependencies): Promise<FastifyInsta
   });
 
   await app.register(cookie);
+  app.addHook('preHandler', buildCsrfPreHandler(deps.env.DASHBOARD_URL, deps.env.NODE_ENV));
 
   await app.register(rateLimit, {
     global: true,
@@ -156,9 +161,10 @@ export async function buildApp(deps: BuildAppDependencies): Promise<FastifyInsta
   registerMessagesRoutes(app, {
     db: deps.db,
     redis: deps.redis,
+    env: deps.env,
     queueManager: deps.queueManager,
   });
-  registerFlowsRoutes(app, { db: deps.db });
+  registerFlowsRoutes(app, { db: deps.db, env: deps.env });
   registerInternalWahaRoutes(app, {
     db: deps.db,
     redis: deps.redis,

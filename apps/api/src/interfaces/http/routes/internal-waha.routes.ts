@@ -24,7 +24,8 @@ export function registerInternalWahaRoutes(
     deps.db,
     deps.redis,
     deps.queueManager,
-    deps.env.ENCRYPTION_KEY
+    deps.env.ENCRYPTION_KEY,
+    deps.env.SSRF_ALLOW_PRIVATE_HTTP
   );
   const inboundService = new InboundService(
     deps.db,

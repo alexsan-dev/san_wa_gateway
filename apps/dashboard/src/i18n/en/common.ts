@@ -47,6 +47,12 @@ export const commonEn = {
     suspended: 'suspended',
     revoked: 'Revoked',
   },
+  errorCodes: {
+    SSRF_BLOCKED: 'Target URL was blocked by the outbound SSRF security policy (HTTPS public hosts only in production).',
+    DRIVER_NOT_IMPLEMENTED: 'This WhatsApp driver is disabled in this release (roadmap/beta). Use waha_gows.',
+    ACCOUNT_LOCKED: 'Account temporarily locked after repeated failed attempts. Wait for the lockout window to expire.',
+    CSRF_REJECTED: 'Cross-site request blocked by CSRF protection. Reload the dashboard and try again.',
+  },
   whatsNewModal: {
     title: "What's New in SAN WhatsApp Gateway",
     versionLabel: 'Version',

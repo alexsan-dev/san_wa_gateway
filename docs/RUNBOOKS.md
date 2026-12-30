@@ -137,12 +137,14 @@ Browser TLS warning, `NXDOMAIN` during certificate issuance, or `502` after edit
 ## RUNBOOK #06: Emergency `WA_DRIVER` Engine Swap (`< 30s`)
 
 ### Objective
-Switch the underlying WhatsApp transport (`waha_gows` <-> `baileys` <-> `meta_cloud`) without losing apps, `san_live_*` keys, quotas, logs, or Hybrid FSM flows.
+Keep the underlying WhatsApp transport behind `WhatsAppProviderPort` swappable without losing apps, `san_live_*` keys, quotas, logs, or Hybrid FSM flows.
+
+> **Current driver availability:** `waha_gows` is the active production driver. `baileys` and `meta_cloud` are intentionally **disabled (fail-closed, HTTP `501 DRIVER_NOT_IMPLEMENTED`, inbound webhooks rejected with `401`)** as roadmap/beta placeholders until full real transport and HMAC verification are implemented.
 
 ```bash
 # [Run on VPS as root / sudo]
 APP_DIR="$(sudo san-wa app-dir)"
-# Edit WA_DRIVER in ${APP_DIR}/shared/.env (waha_gows | baileys | meta_cloud)
+# Edit WA_DRIVER in ${APP_DIR}/shared/.env (production value: waha_gows)
 sudo nano "${APP_DIR}/shared/.env"
 
 # Recreate api and worker to apply updated environment (no rebuild required):

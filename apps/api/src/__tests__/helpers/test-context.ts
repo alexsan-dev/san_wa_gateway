@@ -38,6 +38,7 @@ export async function createIntegrationTestContext(): Promise<IntegrationTestCon
     REDIS_URL: redisUrl,
     WAHA_BASE_URL: waha.baseUrl,
     ANTIBAN_FAST_MODE: 'true',
+    SSRF_ALLOW_PRIVATE_HTTP: 'true',
     WEBHOOK_MAX_ATTEMPTS: '3',
   });
 

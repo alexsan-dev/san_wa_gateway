@@ -5,12 +5,14 @@ import { computeHmacSha256, decryptSecret } from '../crypto/secrets.js';
 import { schema, type DbClient } from '../db/client.js';
 import { parseBullConnection, WEBHOOK_OUTBOX_QUEUE, type QueueManager, type WebhookDeliveryJobData } from '../queue/queues.js';
 import { publishLiveEvent } from '../redis/client.js';
+import { SsrfBlockedError, safeFetch } from '../security/ssrf-guard.js';
 
 export interface WebhookOutboxOptions {
   readonly encryptionKey: string;
   readonly maxAttempts?: number;
   readonly baseBackoffMs?: number;
   readonly requestTimeoutMs?: number;
+  readonly allowPrivateHttp?: boolean;
 }
 
 export class WebhookOutboxWorker {
@@ -19,6 +21,7 @@ export class WebhookOutboxWorker {
   private readonly maxAttempts: number;
   private readonly baseBackoffMs: number;
   private readonly requestTimeoutMs: number;
+  private readonly allowPrivateHttp: boolean;
 
   constructor(
     private readonly db: DbClient,
@@ -30,6 +33,7 @@ export class WebhookOutboxWorker {
     this.maxAttempts = options.maxAttempts ?? 5;
     this.baseBackoffMs = options.baseBackoffMs ?? 1000;
     this.requestTimeoutMs = options.requestTimeoutMs ?? 3000;
+    this.allowPrivateHttp = options.allowPrivateHttp ?? false;
   }
 
   start(pollIntervalMs = 2500): void {
@@ -52,7 +56,7 @@ export class WebhookOutboxWorker {
 
   async sweepDueEvents(): Promise<number> {
     const due = await this.db
-      .select({ id: schema.outboxEvents.id })
+      .select({ id: schema.outboxEvents.id, attempts: schema.outboxEvents.attempts })
       .from(schema.outboxEvents)
       .where(
         and(
@@ -64,7 +68,7 @@ export class WebhookOutboxWorker {
       .limit(50);
 
     for (const row of due) {
-      await this.queueManager.enqueueWebhookDelivery(row.id, 0);
+      await this.queueManager.enqueueWebhookDelivery(row.id, 0, row.attempts);
     }
     return due.length;
   }
@@ -101,8 +105,8 @@ export class WebhookOutboxWorker {
       .where(eq(schema.apps.id, ev.appId))
       .limit(1);
     const app = appRows[0];
-    if (!app || !app.webhookUrl) {
-      await this.markDlq(ev.id, ev.appId, ev.attempts + 1, 'Webhook URL is not configured');
+    if (!app || app.status !== 'active' || !app.webhookUrl) {
+      await this.markDlq(ev.id, ev.appId, ev.attempts + 1, !app || !app.webhookUrl ? 'Webhook URL is not configured' : 'Application is suspended');
       return;
     }
 
@@ -118,14 +122,15 @@ export class WebhookOutboxWorker {
     const sig = secret ? computeHmacSha256(secret, rawBody) : '';
 
     try {
-      const res = await fetch(app.webhookUrl, {
+      const res = await safeFetch(app.webhookUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(sig ? { 'X-WA-Signature-256': sig } : {}),
         },
         body: rawBody,
-        signal: AbortSignal.timeout(this.requestTimeoutMs),
+        timeoutMs: this.requestTimeoutMs,
+        allowPrivateHttp: this.allowPrivateHttp,
       });
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
@@ -143,7 +148,7 @@ export class WebhookOutboxWorker {
       const nextAttempts = ev.attempts + 1;
       const errMsg = err instanceof Error ? err.message : String(err);
 
-      if (nextAttempts >= this.maxAttempts) {
+      if (err instanceof SsrfBlockedError || nextAttempts >= this.maxAttempts) {
         await this.markDlq(ev.id, ev.appId, nextAttempts, errMsg);
         return;
       }
@@ -162,7 +167,7 @@ export class WebhookOutboxWorker {
         })
         .where(eq(schema.outboxEvents.id, ev.id));
 
-      await this.queueManager.enqueueWebhookDelivery(ev.id, delayMs);
+      await this.queueManager.enqueueWebhookDelivery(ev.id, delayMs, nextAttempts);
     }
   }
 

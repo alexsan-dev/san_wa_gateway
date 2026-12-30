@@ -7,14 +7,18 @@ import {
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { FlowsService } from '../../../application/flows/flows.service.js';
+import type { AppEnv } from '../../../infrastructure/config/env.js';
 import type { DbClient } from '../../../infrastructure/db/client.js';
 import { buildRequireAdmin } from '../plugins/auth.js';
 import { buildPaginationMeta, parseWithSchema, sendPaginated, sendSuccess } from '../plugins/envelope.js';
 
 const flowIdParam = z.object({ id: z.string().uuid() });
 
-export function registerFlowsRoutes(app: FastifyInstance, deps: { db: DbClient }): void {
-  const service = new FlowsService(deps.db);
+export function registerFlowsRoutes(
+  app: FastifyInstance,
+  deps: { db: DbClient; env?: Pick<AppEnv, 'SSRF_ALLOW_PRIVATE_HTTP'> }
+): void {
+  const service = new FlowsService(deps.db, deps.env?.SSRF_ALLOW_PRIVATE_HTTP ?? false);
   const requireAdmin = buildRequireAdmin(deps.db);
 
   app.get('/api/v1/flows', { preHandler: requireAdmin }, async (req, reply) => {

@@ -1,5 +1,5 @@
-import argon2 from 'argon2';
 import { loadRootEnv } from '../config/env.js';
+import { hashPassword } from '../crypto/password.js';
 import { createDb, createDbPool, schema } from './client.js';
 import { failWithDiagnostic } from '../config/diagnostic.js';
 
@@ -13,7 +13,7 @@ async function seedAdmin(): Promise<void> {
   const db = createDb(pool);
 
   try {
-    const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+    const passwordHash = await hashPassword(password);
     const inserted = await db
       .insert(schema.adminUsers)
       .values({

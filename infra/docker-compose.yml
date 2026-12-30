@@ -1,5 +1,8 @@
 networks:
-  internal:
+  data_net:
+    driver: bridge
+    internal: true
+  waha_net:
     driver: bridge
     internal: true
   edge:
@@ -10,9 +13,15 @@ volumes:
   redis_data:
   waha_sessions:
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '5'
+
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     profiles:
       - bundled-postgres
     restart: unless-stopped
@@ -23,8 +32,19 @@ services:
     volumes:
       - pg_data:/var/lib/postgresql/data
     networks:
-      - internal
+      - data_net
     mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    logging: *default-logging
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-san_wa} -d ${POSTGRES_DB:-san_whatsapp_api}']
       interval: 10s
@@ -32,24 +52,39 @@ services:
       retries: 5
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     profiles:
       - bundled-redis
     restart: unless-stopped
-    command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '192mb', '--maxmemory-policy', 'noeviction']
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - 'if [ -n "$$REDIS_PASSWORD" ]; then exec redis-server --appendonly yes --maxmemory 192mb --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"; else exec redis-server --appendonly yes --maxmemory 192mb --maxmemory-policy noeviction; fi'
     volumes:
       - redis_data:/data
     networks:
-      - internal
+      - data_net
     mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    logging: *default-logging
     healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
+      test: ['CMD-SHELL', 'if [ -n "$$REDIS_PASSWORD" ]; then REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG; else redis-cli ping | grep -q PONG; fi']
       interval: 10s
       timeout: 5s
       retries: 5
 
   waha:
-    image: ${WAHA_IMAGE:-devlikeapro/waha:gows}
+    image: ${WAHA_IMAGE:-devlikeapro/waha:gows@sha256:21fe3a3be3f500764ab7705609ad045e147845726423e896a90f7ba4ca179b76}
     restart: unless-stopped
     environment:
       WHATSAPP_DEFAULT_ENGINE: GOWS
@@ -60,14 +95,17 @@ services:
       WHATSAPP_SWAGGER_ENABLED: 'false'
       WAHA_PRINT_QR: 'false'
       WHATSAPP_HOOK_URL: http://api:3333/internal/webhooks/waha
-      WHATSAPP_HOOK_EVENTS: message,message.reaction,session.status,poll.vote
+      WHATSAPP_HOOK_EVENTS: message,session.status,poll.vote
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_SECRET:-dev_waha_webhook_secret_32chars_min}
     volumes:
       - waha_sessions:/app/.sessions
     networks:
-      - internal
+      - waha_net
       - edge
     mem_limit: 1280m
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
     healthcheck:
       test: ['CMD-SHELL', 'curl -fsS http://127.0.0.1:3000/ping >/dev/null || exit 1']
       interval: 10s
@@ -87,9 +125,18 @@ services:
       waha:
         condition: service_healthy
     networks:
-      - internal
+      - data_net
+      - waha_net
       - edge
     mem_limit: 384m
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
     healthcheck:
       test:
         [
@@ -115,9 +162,24 @@ services:
       waha:
         condition: service_healthy
     networks:
-      - internal
+      - data_net
+      - waha_net
       - edge
     mem_limit: 384m
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    healthcheck:
+      test: ['CMD-SHELL', 'grep -q worker.js /proc/1/cmdline']
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   dashboard:
     image: ${IMAGE_REGISTRY:-ghcr.io/alexsan-dev}/san-wa-dashboard:${IMAGE_TAG:-latest}
@@ -127,12 +189,32 @@ services:
     depends_on:
       - api
     networks:
-      - internal
       - edge
     mem_limit: 384m
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/apps/dashboard/.next/cache
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
 
   proxy:
-    image: nginx:1.27-alpine
+    image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
     restart: unless-stopped
     ports:
       - '${PROXY_BIND_ADDR:-127.0.0.1}:${PROXY_BIND_PORT:-3000}:80'
@@ -146,3 +228,19 @@ services:
     networks:
       - edge
     mem_limit: 128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - NET_BIND_SERVICE
+      - SETGID
+      - SETUID
+    logging: *default-logging
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1/health >/dev/null 2>&1 || exit 1']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s

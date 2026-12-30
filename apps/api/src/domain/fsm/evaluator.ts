@@ -18,10 +18,63 @@ export function detectMenuChoice(text: string): string | null {
   return m?.[1] ?? null;
 }
 
+const MAX_TRIGGER_TEXT_LEN = 2000;
+const MAX_REGEX_PATTERN_LEN = 200;
+
+export function isSafeRegexPattern(pattern: string): boolean {
+  if (!pattern || pattern.length > MAX_REGEX_PATTERN_LEN) return false;
+  if (/\\[1-9]/.test(pattern)) return false;
+  if (/\(\?<[=!]/.test(pattern)) return false;
+  // Linear-time structural check: reject nested/quantified groups, alternation-quantified groups,
+  // adjacent quantifiers, and excessive wildcard/quantifier counts that trigger catastrophic backtracking.
+  const groupStack: boolean[] = [];
+  let quantifierCount = 0;
+  let wildcardQuantifiers = 0;
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i]!;
+    if (ch === '\\') {
+      i++;
+      continue;
+    }
+    if (ch === '(') {
+      groupStack.push(false);
+      continue;
+    }
+    if (ch === '|') {
+      if (groupStack.length > 0) groupStack[groupStack.length - 1] = true;
+      continue;
+    }
+    if (ch === ')') {
+      const hasComplexInside = groupStack.pop() ?? false;
+      const next = pattern[i + 1] ?? '';
+      if (hasComplexInside && (next === '+' || next === '*' || next === '?' || next === '{')) {
+        return false;
+      }
+      if (groupStack.length > 0 && hasComplexInside) groupStack[groupStack.length - 1] = true;
+      continue;
+    }
+    if (ch === '+' || ch === '*' || ch === '?' || ch === '{') {
+      const prev = pattern[i - 1] ?? '';
+      if (prev === '+' || prev === '*' || prev === '?' || prev === '}') return false;
+      quantifierCount++;
+      if (prev === '.') wildcardQuantifiers++;
+      if (quantifierCount > 3 || wildcardQuantifiers > 1) return false;
+      if (groupStack.length > 0) groupStack[groupStack.length - 1] = true;
+    }
+  }
+  try {
+    new RegExp(pattern, 'u');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function matchTrigger(trigger: FlowTrigger, incomingText: string): boolean {
-  if (!incomingText.trim()) return false;
+  const capped = incomingText.trim().slice(0, MAX_TRIGGER_TEXT_LEN);
+  if (!capped) return false;
   const caseSensitive = trigger.caseSensitive ?? false;
-  const haystack = normalizeText(incomingText, caseSensitive);
+  const haystack = normalizeText(capped, caseSensitive);
   const needle = normalizeText(trigger.pattern, caseSensitive);
 
   if (trigger.type === 'exact') {
@@ -32,10 +85,13 @@ export function matchTrigger(trigger: FlowTrigger, incomingText: string): boolea
     const boundaryRe = new RegExp(`(^|\\s|[^\\p{L}\\p{N}])${escaped}($|\\s|[^\\p{L}\\p{N}])`, 'u');
     return boundaryRe.test(haystack);
   }
+  if (!isSafeRegexPattern(trigger.pattern)) {
+    return false;
+  }
   try {
     const flags = caseSensitive ? 'u' : 'iu';
     const re = new RegExp(trigger.pattern, flags);
-    return re.test(incomingText.trim());
+    return re.test(capped);
   } catch {
     return false;
   }

@@ -1,5 +1,7 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
+import { ProviderRequestError } from '../../../domain/ports/whatsapp-provider.port.js';
+import { SsrfBlockedError } from '../../../infrastructure/security/ssrf-guard.js';
 import { AppError } from '../errors/app-error.js';
 import { buildMeta, formatZodDetails } from './envelope.js';
 
@@ -31,6 +33,43 @@ export function registerErrorHandlers(app: FastifyInstance): void {
         },
         meta: buildMeta(requestId),
       });
+    }
+
+    if (err instanceof SsrfBlockedError) {
+      return reply.code(422).send({
+        success: false,
+        data: null,
+        error: {
+          code: 'SSRF_BLOCKED',
+          message: err.message,
+        },
+        meta: buildMeta(requestId),
+      });
+    }
+
+    if (err instanceof ProviderRequestError) {
+      if (err.code === 'DRIVER_NOT_IMPLEMENTED') {
+        return reply.code(501).send({
+          success: false,
+          data: null,
+          error: {
+            code: 'DRIVER_NOT_IMPLEMENTED',
+            message: err.message,
+          },
+          meta: buildMeta(requestId),
+        });
+      }
+      if (err.code === 'INVALID_WEBHOOK_SIGNATURE') {
+        return reply.code(401).send({
+          success: false,
+          data: null,
+          error: {
+            code: 'INVALID_WEBHOOK_SIGNATURE',
+            message: err.message,
+          },
+          meta: buildMeta(requestId),
+        });
+      }
     }
 
     if (err instanceof ZodError) {

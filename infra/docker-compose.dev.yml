@@ -55,7 +55,7 @@ services:
       WHATSAPP_SWAGGER_ENABLED: 'false'
       WAHA_PRINT_QR: 'false'
       WHATSAPP_HOOK_URL: http://host.docker.internal:3333/internal/webhooks/waha
-      WHATSAPP_HOOK_EVENTS: message,message.reaction,session.status,poll.vote
+      WHATSAPP_HOOK_EVENTS: message,session.status,poll.vote
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_SECRET:-dev_waha_webhook_secret_32chars_min}
     extra_hosts:
       - 'host.docker.internal:host-gateway'

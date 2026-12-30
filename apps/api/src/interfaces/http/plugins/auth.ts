@@ -10,6 +10,8 @@ export const ADMIN_SESSION_COOKIE = 'san_admin_session';
 export const PAIRING_SESSION_COOKIE = 'san_pair_session';
 const LAST_USED_TOUCH_INTERVAL_MS = 60_000;
 const API_KEY_CACHE_TTL_SECONDS = 30;
+const MAX_API_KEY_TOUCH_ENTRIES = 5000;
+const ALLOWED_ADMIN_ROLES = new Set(['admin', 'superadmin']);
 const apiKeyTouchAt = new Map<string, number>();
 
 interface CachedApiKeyRecord {
@@ -55,6 +57,9 @@ export function buildRequireAdmin(db: DbClient) {
     const found = rows[0];
     if (!found) {
       throw new AppError('UNAUTHORIZED', 'Administrator session expired or revoked.');
+    }
+    if (!ALLOWED_ADMIN_ROLES.has(found.role)) {
+      throw new AppError('FORBIDDEN', 'Insufficient administrator role.');
     }
 
     if (!found.lastSeenAt || now.getTime() - found.lastSeenAt.getTime() >= LAST_USED_TOUCH_INTERVAL_MS) {
@@ -135,6 +140,15 @@ export function buildRequireApiKey(db: DbClient, requiredScope?: ApiKeyScope, re
     const nowMs = Date.now();
     const prevTouch = apiKeyTouchAt.get(match.keyId) ?? 0;
     if (nowMs - prevTouch >= LAST_USED_TOUCH_INTERVAL_MS) {
+      if (apiKeyTouchAt.size >= MAX_API_KEY_TOUCH_ENTRIES) {
+        const cutoff = nowMs - LAST_USED_TOUCH_INTERVAL_MS;
+        for (const [k, ts] of apiKeyTouchAt) {
+          if (ts < cutoff) apiKeyTouchAt.delete(k);
+        }
+        if (apiKeyTouchAt.size >= MAX_API_KEY_TOUCH_ENTRIES) {
+          apiKeyTouchAt.clear();
+        }
+      }
       apiKeyTouchAt.set(match.keyId, nowMs);
       void db
         .update(schema.apiKeys)

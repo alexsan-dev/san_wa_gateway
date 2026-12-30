@@ -20,7 +20,7 @@
 | `sudo san-wa backup` | Writes compressed PostgreSQL dump (`pg_dump -Fc`) + `.sha256` checksum and prunes old backups (`7d`) | No |
 | `sudo san-wa restore <dump> [--yes]` | Verifies checksum, restores database dump, runs Drizzle migrations, and restarts stack | Overwrites DB |
 | `sudo san-wa seed [release]` | Idempotently creates the initial admin user if no admin exists yet | No |
-| `sudo san-wa reset-password [--email E] [--password P] [--disable-2fa]` | Break-glass password reset and optional 2FA recovery directly via CLI | Resets credentials |
+| `sudo san-wa reset-password [--email E] [--password-stdin] [--disable-2fa]` | Break-glass password reset and optional 2FA recovery via prompt or stdin (CLI `--password` disabled) | Resets credentials |
 | `sudo san-wa whats-new` | Prints active release, GHCR tag, and recent `CHANGELOG.md` notes | No |
 | `sudo san-wa mount-vhost [--vhost-user U] [--domain D] [--app-dir P]` | Mounts gateway directory layout into a target vhost directory and updates `/etc/san-wa/san-wa.conf` | Safe |
 | `sudo san-wa unmount-vhost [--yes]` | Stops containers and removes `current` symlink without deleting user files or databases | Stops traffic |
@@ -28,7 +28,14 @@
 
 ---
 
-## 2. Upgrading Production (`sudo san-wa update`)
+### Privilege Separation (`root:root` Releases & Non-Root `sudo`)
+
+To prevent privilege escalation from a CI/CD or deploy user (`<deploy-user>`) to `root`:
+- `<APP_DIR>/releases`, `<APP_DIR>/shared`, `<APP_DIR>/shared/.env`, `<APP_DIR>/backups`, and the `current` symlink are owned by `root:root` (`0750` directories, `0600` secrets/backups).
+- `/etc/sudoers.d/san-wa` grants `<deploy-user>` only explicit read/lifecycle subcommands and `update --tag <tag>` for pulling verified GHCR images (no arbitrary `up *` or `rollback *` wildcards).
+- `--build-local` is **blocked when invoked via non-root `sudo`**; run local source builds directly as `root` (`sudo ./install.sh --build-local` or root shell `san-wa update --build-local`).
+
+### Upgrading Production (`sudo san-wa update`)
 
 ### Using Prebuilt Multi-Arch GHCR Images (Default)
 
@@ -79,7 +86,9 @@ This hashes the new password with `Argon2id`, clears `totpEnabled`, resets `pass
 
 ## 4. Backups, Retention & Restoration Proof
 
-Automated daily backups run at `03:15 UTC` via `/etc/cron.d/san-wa-backup` and save `.dump` + `.sha256` files under `<APP_DIR>/backups/postgres/` (default retention: `7` days).
+Automated daily backups run at `03:15 UTC` via `/etc/cron.d/san-wa-backup` and save `.dump` + `.sha256` files under `<APP_DIR>/backups/postgres/` (default retention: `7` days). Log output in `/var/log/san-wa-backup.log` is rotated weekly via `/etc/logrotate.d/san-wa-backup` (8 compressed rotations, `0600 root:root`).
+
+> **Bundled Redis authentication (`REDIS_PASSWORD`):** New installs automatically generate `REDIS_PASSWORD` and configure `redis://:<pw>@redis:6379/2` with `--requirepass`. Existing stacks without `REDIS_PASSWORD` continue to boot cleanly while `sudo san-wa doctor` emits a hardening warning until you set `REDIS_PASSWORD` and update `REDIS_URL` in `shared/.env`.
 
 Verify backup integrity periodically on an ephemeral container without touching live data:
 
@@ -112,7 +121,7 @@ sudo san-wa restore "${APP_DIR}/backups/postgres/<BACKUP_FILENAME>.dump"
 
 Because SAN WhatsApp Gateway routes every outbound/inbound call through `WhatsAppProviderPort`, you can swap the WhatsApp engine without modifying connected apps, API keys, quotas, or Hybrid FSM flows:
 
-1. Edit `<APP_DIR>/shared/.env` and set `WA_DRIVER` to `waha_gows`, `baileys`, or `meta_cloud` (plus Meta credentials if using `meta_cloud`).
+1. Edit `<APP_DIR>/shared/.env` and set `WA_DRIVER` (currently `waha_gows` is active in production; `baileys` and `meta_cloud` are disabled fail-closed roadmap/beta placeholders returning `501 DRIVER_NOT_IMPLEMENTED`).
 2. Reload `api` and `worker`:
    ```bash
    # [Run on VPS as root / sudo]

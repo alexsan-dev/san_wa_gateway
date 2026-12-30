@@ -13,6 +13,7 @@ import { and, count, desc, eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { apiKeyCacheKey, encryptSecret, generateTokenHex, sha256Hex } from '../../infrastructure/crypto/secrets.js';
 import { schema, type DbClient } from '../../infrastructure/db/client.js';
+import { assertSafeEgressUrl } from '../../infrastructure/security/ssrf-guard.js';
 import { AppError } from '../../interfaces/http/errors/app-error.js';
 
 function toAppDto(row: typeof schema.apps.$inferSelect): AppDto {
@@ -42,7 +43,8 @@ export class AppsService {
   constructor(
     private readonly db: DbClient,
     private readonly encryptionKey: string,
-    private readonly redis?: Redis
+    private readonly redis?: Redis,
+    private readonly allowPrivateHttp = false
   ) {}
 
   async listApps(page: number, perPage: number): Promise<{ items: AppDto[]; total: number }> {
@@ -60,6 +62,9 @@ export class AppsService {
   }
 
   async createApp(input: CreateAppRequest, actorId: string, requestId: string): Promise<AppDto> {
+    if (input.webhookUrl) {
+      await assertSafeEgressUrl(input.webhookUrl, { allowPrivateHttp: this.allowPrivateHttp });
+    }
     const webhookSecretEnc = input.webhookSecret
       ? encryptSecret(input.webhookSecret, this.encryptionKey)
       : null;
@@ -110,7 +115,12 @@ export class AppsService {
     const patch: Partial<typeof schema.apps.$inferInsert> = {};
     if (input.name !== undefined) patch.name = input.name;
     if (input.status !== undefined) patch.status = input.status;
-    if (input.webhookUrl !== undefined) patch.webhookUrl = input.webhookUrl;
+    if (input.webhookUrl !== undefined) {
+      if (input.webhookUrl) {
+        await assertSafeEgressUrl(input.webhookUrl, { allowPrivateHttp: this.allowPrivateHttp });
+      }
+      patch.webhookUrl = input.webhookUrl;
+    }
     if (input.webhookSecret !== undefined) {
       patch.webhookSecretEnc = encryptSecret(input.webhookSecret, this.encryptionKey);
     }

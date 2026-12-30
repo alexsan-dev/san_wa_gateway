@@ -15,7 +15,16 @@ export function registerSessionsRoutes(
   app: FastifyInstance,
   deps: { db: DbClient; env: AppEnv; waProvider: WhatsAppProviderPort; queueManager: QueueManager }
 ): void {
-  const service = new SessionsService(deps.db, deps.env.ENCRYPTION_KEY, deps.waProvider, deps.queueManager);
+  const service = new SessionsService(
+    deps.db,
+    deps.env.ENCRYPTION_KEY,
+    deps.waProvider,
+    deps.queueManager,
+    {
+      allowPrivateHttp: deps.env.SSRF_ALLOW_PRIVATE_HTTP,
+      defaultProviderSessionName: deps.env.WA_DEFAULT_PROVIDER_SESSION,
+    }
+  );
   const requireAdmin = buildRequireAdmin(deps.db);
 
   app.get('/api/v1/sessions', { preHandler: requireAdmin }, async (req, reply) => {

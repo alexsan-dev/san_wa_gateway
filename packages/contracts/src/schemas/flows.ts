@@ -1,5 +1,6 @@
 import { z } from '../zod.js';
 import { MenuItemSchema } from './messages.js';
+import { ExternalHttpUrlSchema } from './url.js';
 
 export const FlowTriggerSchema = z
   .object({
@@ -32,7 +33,7 @@ export const FlowActionSchema = z
     z.object({
       type: z.literal('webhook_call'),
       event: z.string().min(1).max(100),
-      url: z.string().url().optional(),
+      url: ExternalHttpUrlSchema.optional(),
       timeoutMs: z.number().int().min(500).max(10_000).default(3000),
     }),
     z.object({
@@ -61,8 +62,12 @@ export const FlowStateDefinitionSchema = z
 export const FlowDefinitionSchema = z
   .object({
     ttlSeconds: z.number().int().min(30).max(86_400).default(1800),
-    triggers: z.array(FlowTriggerSchema).min(1),
-    states: z.record(FlowStateDefinitionSchema),
+    triggers: z.array(FlowTriggerSchema).min(1).max(50),
+    states: z
+      .record(FlowStateDefinitionSchema)
+      .refine((s) => Object.keys(s).length <= 100, {
+        message: 'A flow definition cannot contain more than 100 states',
+      }),
   })
   .openapi('FlowDefinition');
 

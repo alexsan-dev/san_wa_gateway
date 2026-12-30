@@ -1,6 +1,6 @@
 {
   "name": "@alexsan-dev/san-wa-gateway",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Production-first, self-hosted Multi-App WhatsApp Gateway (1 WhatsApp Number -> N Apps, Anti-Ban Queues, Hybrid FSM Flows & Server Installer CLI).",
   "license": "MIT",
   "author": "Alexsan Dev <https://github.com/alexsan-dev>",
@@ -105,23 +105,30 @@
       "argon2",
       "esbuild",
       "sharp"
-    ]
+    ],
+    "overrides": {
+      "postcss": ">=8.5.35",
+      "semver": ">=7.8.6",
+      "cron-parser": ">=5.12.1",
+      "tinypool": ">=2.1.2",
+      "fast-xml-parser": ">=4.5.5"
+    }
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
     "@playwright/test": "^1.65.2",
     "@typescript-eslint/eslint-plugin": "^8.26.0",
     "@typescript-eslint/parser": "^8.26.0",
-    "@usebruno/cli": "^1.38.0",
+    "@usebruno/cli": "^4.4.0",
     "dependency-cruiser": "^16.10.0",
     "dotenv": "^16.4.7",
     "eslint": "^9.22.0",
     "globals": "^17.15.0",
     "madge": "^8.0.0",
     "playwright": "^1.65.2",
-    "sharp": "^0.33.5",
+    "sharp": "^0.35.6",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",
-    "vitest": "^3.0.9"
+    "vitest": "^3.2.7"
   }
 }

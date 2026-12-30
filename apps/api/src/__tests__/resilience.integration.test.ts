@@ -41,6 +41,7 @@ describe('Phase 4 Resilience E2E (Concurrency, Timeout/DLQ, Timelock 463, Sideca
       maxAttempts: 2,
       baseBackoffMs: 60,
       requestTimeoutMs: 3000,
+      allowPrivateHttp: true,
     });
     webhookWorker.start(200);
 
@@ -422,41 +423,45 @@ describe('Phase 4 Resilience E2E (Concurrency, Timeout/DLQ, Timelock 463, Sideca
     });
 
     const t0 = performance.now();
-    for (const driver of ['baileys', 'meta_cloud'] as const) {
-      const swappedProvider = createWhatsAppProvider(driver, ctx.env);
-      const swappedApp = await buildApp({
-        env: { ...ctx.env, WA_DRIVER: driver },
-        db: ctx.db,
-        redis: ctx.redis,
-        waProvider: swappedProvider,
-        queueManager: ctx.queueManager,
-        logLevel: 'silent',
-        globalRateLimitMax: 5000,
-      });
-
-      const healthRes = await swappedApp.inject({ method: 'GET', url: '/health' });
-      expect(healthRes.statusCode).toBe(200);
-      expect(healthRes.json()).toMatchObject({ status: 'ok', driver, db: 'up', redis: 'up' });
-
-      const quotasRes = await swappedApp.inject({
-        method: 'GET',
-        url: '/api/v1/quotas',
-        headers: { cookie: ctx.adminCookie },
-      });
-      expect(quotasRes.statusCode).toBe(200);
-      expect(quotasRes.json().data).toHaveLength(1);
-      expect(quotasRes.json().data[0].dailyLimit).toBe(25);
-
-      const sessionsRes = await swappedApp.inject({
-        method: 'GET',
-        url: '/api/v1/sessions',
-        headers: { cookie: ctx.adminCookie },
-      });
-      expect(sessionsRes.statusCode).toBe(200);
-      expect(sessionsRes.json().data[0].id).toBe(session.id);
-
-      await swappedApp.close();
+    for (const disabledDriver of ['baileys', 'meta_cloud'] as const) {
+      expect(() => createWhatsAppProvider(disabledDriver, ctx.env)).toThrowError(
+        expect.objectContaining({ statusCode: 501, code: 'DRIVER_NOT_IMPLEMENTED' })
+      );
     }
+
+    const swappedProvider = createWhatsAppProvider('waha_gows', ctx.env);
+    const swappedApp = await buildApp({
+      env: { ...ctx.env, WA_DRIVER: 'waha_gows' },
+      db: ctx.db,
+      redis: ctx.redis,
+      waProvider: swappedProvider,
+      queueManager: ctx.queueManager,
+      logLevel: 'silent',
+      globalRateLimitMax: 5000,
+    });
+
+    const healthRes = await swappedApp.inject({ method: 'GET', url: '/health' });
+    expect(healthRes.statusCode).toBe(200);
+    expect(healthRes.json()).toMatchObject({ status: 'ok', driver: 'waha_gows', db: 'up', redis: 'up' });
+
+    const quotasRes = await swappedApp.inject({
+      method: 'GET',
+      url: '/api/v1/quotas',
+      headers: { cookie: ctx.adminCookie },
+    });
+    expect(quotasRes.statusCode).toBe(200);
+    expect(quotasRes.json().data).toHaveLength(1);
+    expect(quotasRes.json().data[0].dailyLimit).toBe(25);
+
+    const sessionsRes = await swappedApp.inject({
+      method: 'GET',
+      url: '/api/v1/sessions',
+      headers: { cookie: ctx.adminCookie },
+    });
+    expect(sessionsRes.statusCode).toBe(200);
+    expect(sessionsRes.json().data[0].id).toBe(session.id);
+
+    await swappedApp.close();
 
     const elapsedMs = performance.now() - t0;
     expect(elapsedMs).toBeLessThan(30_000);

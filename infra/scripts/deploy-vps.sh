@@ -70,28 +70,19 @@ REMOTE_CLI="$(resolve_remote_cli)"
 
 case "${cmd}" in
   deploy)
-    command -v rsync >/dev/null 2>&1 || { echo "[deploy-vps] Error: rsync is required." >&2; exit 1; }
-    RELEASE_ID="$(date -u +%Y%m%d_%H%M%S)"
-    BASE_DIR="$(ssh "${SSH_OPTS[@]}" "${REMOTE}" "sudo -n '${REMOTE_CLI}' app-dir")"
-    PREVIOUS_RELEASE="$(ssh "${SSH_OPTS[@]}" "${REMOTE}" "sudo -n '${REMOTE_CLI}' current-release" 2>/dev/null || true)"
-    echo "[deploy-vps] Deploying release ${RELEASE_ID} to ${REMOTE}:${BASE_DIR}..."
+    DEPLOY_TAG="${IMAGE_TAG:-latest}"
+    if [[ ! "${DEPLOY_TAG}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ || "${DEPLOY_TAG}" == *".."* ]]; then
+      echo "[deploy-vps] Error: Invalid IMAGE_TAG: ${DEPLOY_TAG}" >&2
+      exit 1
+    fi
+    PREVIOUS_RELEASE="$(ssh "${SSH_OPTS[@]}" "${REMOTE}" "sudo -n $(printf '%q' "${REMOTE_CLI}") current-release" 2>/dev/null || true)"
+    echo "[deploy-vps] Deploying GHCR tag '${DEPLOY_TAG}' on ${REMOTE}..."
 
-    ssh "${SSH_OPTS[@]}" "${REMOTE}" "mkdir -p '${BASE_DIR}/releases/${RELEASE_ID}' '${BASE_DIR}/shared' '${BASE_DIR}/backups/postgres'"
-    rsync -az --delete \
-      --exclude='node_modules' --exclude='.pnpm-store' --exclude='.git' --exclude='.github' \
-      --exclude='.agents' --exclude='.next' --exclude='dist' --exclude='build' --exclude='out' \
-      --exclude='.turbo' --exclude='coverage' --exclude='test-results' --exclude='playwright-report' \
-      --exclude='design' --exclude='roadmaps' --include='.env.example' --exclude='.env' --exclude='.env.*' \
-      --exclude='*.tsbuildinfo' --exclude='*.log' \
-      -e "${RSYNC_SSH}" "${ROOT_DIR}/" "${REMOTE}:${BASE_DIR}/releases/${RELEASE_ID}/"
-
-    if ! ssh "${SSH_OPTS[@]}" "${REMOTE}" bash -s <<EOF; then
-      set -euo pipefail
-      ln -sfn "${BASE_DIR}/shared/.env" "${BASE_DIR}/releases/${RELEASE_ID}/.env"
-      sudo -n "${REMOTE_CLI}" up "${RELEASE_ID}" --build-local </dev/null
-EOF
+    if ! ssh "${SSH_OPTS[@]}" "${REMOTE}" "sudo -n $(printf '%q' "${REMOTE_CLI}") update --tag $(printf '%q' "${DEPLOY_TAG}") </dev/null"; then
       echo "[deploy-vps] Deployment failed; attempting automatic rollback..." >&2
-      [ -n "${PREVIOUS_RELEASE}" ] && ssh "${SSH_OPTS[@]}" "${REMOTE}" "sudo -n '${REMOTE_CLI}' rollback '${PREVIOUS_RELEASE}'" || true
+      if [ -n "${PREVIOUS_RELEASE}" ]; then
+        ssh "${SSH_OPTS[@]}" "${REMOTE}" "sudo -n $(printf '%q' "${REMOTE_CLI}") rollback" || true
+      fi
       exit 1
     fi
 
@@ -100,19 +91,24 @@ EOF
       STATUS="$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "https://${VPS_DOMAIN}/health" || echo "000")"
       if [ "${STATUS}" = "200" ]; then
         curl -fsS --max-time 5 "https://${VPS_DOMAIN}/health" && echo ""
-        echo "[deploy-vps] Release ${RELEASE_ID} deployed cleanly."
+        echo "[deploy-vps] Tag ${DEPLOY_TAG} deployed cleanly."
         exit 0
       fi
       sleep 3
     done
-    [ -n "${PREVIOUS_RELEASE}" ] && ssh "${SSH_OPTS[@]}" "${REMOTE}" "sudo -n '${REMOTE_CLI}' rollback '${PREVIOUS_RELEASE}'" || true
+    if [ -n "${PREVIOUS_RELEASE}" ]; then
+      ssh "${SSH_OPTS[@]}" "${REMOTE}" "sudo -n $(printf '%q' "${REMOTE_CLI}") rollback" || true
+    fi
     exit 1
     ;;
   rollback|restart|logs)
-    printf -v quoted_args ' %q' "$@"
-    ssh "${SSH_OPTS[@]}" "${REMOTE}" "sudo -n '${REMOTE_CLI}' '${cmd}'${quoted_args}"
+    quoted_args=""
+    if (( $# > 0 )); then
+      printf -v quoted_args ' %q' "$@"
+    fi
+    ssh "${SSH_OPTS[@]}" "${REMOTE}" "sudo -n $(printf '%q' "${REMOTE_CLI}") $(printf '%q' "${cmd}")${quoted_args}"
     ;;
   status|doctor|backup|seed)
-    ssh "${SSH_OPTS[@]}" "${REMOTE}" "sudo -n '${REMOTE_CLI}' '${cmd}'"
+    ssh "${SSH_OPTS[@]}" "${REMOTE}" "sudo -n $(printf '%q' "${REMOTE_CLI}") $(printf '%q' "${cmd}")"
     ;;
 esac

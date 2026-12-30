@@ -1,6 +1,6 @@
-import argon2 from 'argon2';
 import { and, eq, isNull } from 'drizzle-orm';
 import { loadRootEnv } from '../config/env.js';
+import { hashPassword } from '../crypto/password.js';
 import { createDb, createDbPool, schema } from './client.js';
 import { failWithDiagnostic } from '../config/diagnostic.js';
 
@@ -60,7 +60,7 @@ async function resetAdmin(): Promise<void> {
     }
 
     const now = new Date();
-    const passwordHash = await argon2.hash(newPassword, { type: argon2.argon2id });
+    const passwordHash = await hashPassword(newPassword);
 
     await db.transaction(async (trx) => {
       await trx

@@ -5,7 +5,7 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-SAN_WA_VERSION="0.2.2"
+SAN_WA_VERSION="0.3.0"
 
 CONFIG_FILE="${SAN_WA_CONFIG:-}"
 if [[ -z "${CONFIG_FILE}" ]]; then
@@ -102,6 +102,16 @@ require_root() {
   [[ "${EUID}" -eq 0 ]] || die "This command must be run as root (or via sudo)."
 }
 
+is_sudo_non_root() {
+  [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]
+}
+
+validate_safe_token() {
+  local val="$1" label="${2:-identifier}"
+  [[ "${val}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || die "Invalid ${label}: ${val}"
+  [[ "${val}" != *".."* ]] || die "Invalid ${label} (traversal forbidden): ${val}"
+}
+
 require_config() {
   if [[ -z "${APP_DIR}" ]]; then
     die "SAN_WA_APP_DIR is not configured (${CONFIG_FILE} missing). Run ./install.sh on this server first."
@@ -170,10 +180,29 @@ ensure_release_env() {
   [[ -r "${release_dir}/.env" ]] || die "${release_dir}/.env is not readable."
 }
 
+verify_root_owned() {
+  local target="$1" label="$2" uid mode
+  [[ -e "${target}" || -L "${target}" ]] || return 0
+  uid="$(stat -c '%u' "${target}" 2>/dev/null || printf '1')"
+  mode="$(stat -c '%a' "${target}" 2>/dev/null || printf '777')"
+  if [[ "${uid}" != "0" ]]; then
+    die "Security check failed: ${label} (${target}) must be owned by root (found uid=${uid})."
+  fi
+  if [[ ! -L "${target}" && "${mode}" =~ [2367][0-7]$|[2367]$ ]]; then
+    die "Security check failed: ${label} (${target}) is writable by non-root (mode=${mode})."
+  fi
+}
+
 resolve_release() {
   local requested="${1:-}" candidate
   if [[ -n "${requested}" ]]; then
-    candidate="$([[ "${requested}" = /* ]] && printf '%s' "${requested}" || printf '%s' "${RELEASES_DIR}/${requested}")"
+    if [[ "${requested}" = /* ]]; then
+      is_sudo_non_root && die "Absolute release paths are restricted to direct root sessions."
+      candidate="${requested}"
+    else
+      validate_safe_token "${requested}" "release"
+      candidate="${RELEASES_DIR}/${requested}"
+    fi
   else
     [[ -L "${CURRENT_LINK}" ]] || die "No active release found (${CURRENT_LINK} missing). Run 'san-wa up <release>' or ./install.sh."
     candidate="$(readlink -f "${CURRENT_LINK}")"
@@ -185,6 +214,13 @@ resolve_release() {
     *) die "Release path outside ${RELEASES_DIR} is forbidden: ${candidate}" ;;
   esac
   [[ -f "${candidate}/infra/docker-compose.yml" ]] || die "Incomplete release (missing infra/docker-compose.yml): ${candidate}"
+  if is_sudo_non_root; then
+    verify_root_owned "${APP_DIR}" "APP_DIR"
+    verify_root_owned "${RELEASES_DIR}" "RELEASES_DIR"
+    verify_root_owned "${SHARED_ENV}" "SHARED_ENV"
+    verify_root_owned "${candidate}" "release directory"
+    verify_root_owned "${candidate}/infra/docker-compose.yml" "docker-compose.yml"
+  fi
   printf '%s\n' "${candidate}"
 }
 
@@ -255,6 +291,9 @@ wait_health() {
 prepare_images() {
   local release_dir="$1" force_build="$2"
   if [[ "${force_build}" -eq 1 || "${BUILD_MODE}" == "local" ]]; then
+    if is_sudo_non_root; then
+      die "--build-local is restricted to direct root sessions; deploy verified GHCR images via --tag or run as root."
+    fi
     log "Building api and dashboard images locally..."
     compose_cmd "${release_dir}" 1 build api dashboard
     compose_cmd "${release_dir}" 1 pull waha proxy || true
@@ -273,6 +312,9 @@ prepare_images() {
   has_bundled_profile "${release_dir}/.env" "bundled-redis" && services+=(redis)
 
   if ! compose_cmd "${release_dir}" 0 pull "${services[@]}"; then
+    if is_sudo_non_root; then
+      die "Failed to pull prebuilt registry images (local build fallback disabled under non-root sudo). Run as root with --build-local if needed."
+    fi
     warn "Failed to pull prebuilt registry images; falling back to local build (--build-local)."
     compose_cmd "${release_dir}" 1 build api dashboard
     compose_cmd "${release_dir}" 1 pull waha proxy || true
@@ -327,9 +369,7 @@ cmd_up() {
   compose_for "${release_dir}" up -d --remove-orphans
   wait_health "${release_dir}"
   ln -sfn "${release_dir}" "${CURRENT_LINK}"
-  if [[ -n "${DEPLOY_USER}" ]] && id -u "${DEPLOY_USER}" >/dev/null 2>&1; then
-    chown -h "${DEPLOY_USER}:$(id -gn "${DEPLOY_USER}")" "${CURRENT_LINK}" || true
-  fi
+  chown -h root:root "${CURRENT_LINK}" || true
   log "Active release: ${release_id} -> ${release_dir}"
   cleanup_releases "${release_id}"
 }
@@ -388,26 +428,31 @@ cmd_restart() {
 
 set_env_key() {
   local file="$1" key="$2" val="$3" mode="${4:-600}"
-  local tmp="${file}.tmp.$$"
-  if grep -qE "^${key}=" "${file}"; then
-    SET_KEY="${key}" SET_VAL="${val}" awk '
-      BEGIN { k=ENVIRON["SET_KEY"]; v=ENVIRON["SET_VAL"]; done_k=0 }
-      {
-        idx = index($0, "=")
-        if (idx > 0 && substr($0, 1, idx - 1) == k) {
-          print k "=" v
-          done_k=1
-        } else {
-          print $0
+  local tmp
+  tmp="$(mktemp "${file}.tmp.XXXXXX")"
+  (
+    umask 077
+    if grep -qE "^${key}=" "${file}"; then
+      SET_KEY="${key}" SET_VAL="${val}" awk '
+        BEGIN { k=ENVIRON["SET_KEY"]; v=ENVIRON["SET_VAL"]; done_k=0 }
+        {
+          idx = index($0, "=")
+          if (idx > 0 && substr($0, 1, idx - 1) == k) {
+            print k "=" v
+            done_k=1
+          } else {
+            print $0
+          }
         }
-      }
-    ' "${file}" > "${tmp}"
-  else
-    cat "${file}" > "${tmp}"
-    printf '%s=%s\n' "${key}" "${val}" >> "${tmp}"
-  fi
+      ' "${file}" > "${tmp}"
+    else
+      cat "${file}" > "${tmp}"
+      printf '%s=%s\n' "${key}" "${val}" >> "${tmp}"
+    fi
+  )
+  chown root:root "${tmp}"
+  chmod "${mode}" "${tmp}"
   mv "${tmp}" "${file}"
-  chmod "${mode}" "${file}"
 }
 
 cmd_update() {
@@ -416,8 +461,17 @@ cmd_update() {
   local tag="" force_build=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --tag) tag="${2:-}"; shift 2 ;;
-      --build-local) force_build=1; shift ;;
+      --tag)
+        tag="${2:-}"
+        [[ -n "${tag}" ]] || die "--tag requires a value."
+        validate_safe_token "${tag}" "tag"
+        shift 2
+        ;;
+      --build-local)
+        is_sudo_non_root && die "--build-local is restricted to direct root sessions."
+        force_build=1
+        shift
+        ;;
       *) die "Unknown update flag: $1" ;;
     esac
   done
@@ -438,10 +492,21 @@ cmd_update() {
   fi
 
   if [[ -d "${src_repo}/.git" ]] && command -v git >/dev/null 2>&1; then
+    if is_sudo_non_root; then
+      verify_root_owned "${APP_DIR}" "APP_DIR"
+      verify_root_owned "${src_repo}" "repo directory"
+    fi
     log "Fetching latest repository updates in ${src_repo}..."
     git -C "${src_repo}" fetch --tags --prune
     if [[ -n "${tag}" ]]; then
-      git -C "${src_repo}" checkout "${tag}"
+      if [[ "${tag}" =~ ^sha-([0-9a-fA-F]{7,40})$ ]] && git -C "${src_repo}" cat-file -e "${BASH_REMATCH[1]}^{commit}" 2>/dev/null; then
+        git -C "${src_repo}" checkout --detach "${BASH_REMATCH[1]}"
+      elif git -C "${src_repo}" rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null 2>&1; then
+        git -C "${src_repo}" checkout --detach "refs/tags/${tag}"
+      else
+        warn "Tag '${tag}' not found in git mirror; pulling default branch for Compose manifests while pinning IMAGE_TAG=${tag}."
+        git -C "${src_repo}" pull --ff-only || true
+      fi
     else
       git -C "${src_repo}" pull --ff-only
     fi
@@ -458,9 +523,20 @@ cmd_update() {
 
   local new_id="${tag:-$(date -u +%Y%m%d_%H%M%S)}"
   local new_dir="${RELEASES_DIR}/${new_id}"
-  mkdir -p "${new_dir}"
-  tar -C "${src_repo}" --exclude='.git' --exclude='node_modules' --exclude='.next' --exclude='dist' --exclude='.env' -cf - . | tar -C "${new_dir}" -xf -
-  ln -sfn "${SHARED_ENV}" "${new_dir}/.env"
+  if [[ -e "${new_dir}" ]]; then
+    new_id="${new_id}_$(date -u +%Y%m%d_%H%M%S)"
+    new_dir="${RELEASES_DIR}/${new_id}"
+  fi
+  local stage_dir
+  stage_dir="$(mktemp -d "${RELEASES_DIR}/.staging.XXXXXX")"
+  if ! tar -C "${src_repo}" --exclude='.git' --exclude='node_modules' --exclude='.next' --exclude='dist' --exclude='.env' -cf - . | tar -C "${stage_dir}" -xf -; then
+    rm -rf -- "${stage_dir}"
+    die "Failed to stage release archive from ${src_repo}."
+  fi
+  chown -R root:root "${stage_dir}"
+  chmod 0750 "${stage_dir}"
+  ln -sfn "${SHARED_ENV}" "${stage_dir}/.env"
+  mv "${stage_dir}" "${new_dir}"
 
   local up_args=("${new_id}")
   [[ "${force_build}" -eq 1 ]] && up_args+=(--build-local)
@@ -485,6 +561,7 @@ cmd_rollback() {
     if [[ -d "${RELEASES_DIR}/${target}" || "${target}" = /* ]]; then
       target_dir="$(resolve_release "${target}")"
     else
+      validate_safe_token "${target}" "image tag"
       target_dir="$(resolve_release)"
       log "Setting IMAGE_TAG=${target} in ${SHARED_ENV} for registry rollback..."
       set_env_key "${SHARED_ENV}" "IMAGE_TAG" "${target}"
@@ -553,6 +630,20 @@ cmd_logs() {
   compose_for "$(resolve_release)" logs --tail "${tail_n}" "${service}"
 }
 
+parse_pg_url() {
+  # Emits 5 newline-separated fields: host, port, user, db, password (preserves empty fields)
+  local url="$1"
+  python3 - "$url" <<'PY' 2>/dev/null || return 1
+import sys, urllib.parse
+u = urllib.parse.urlparse(sys.argv[1])
+print(u.hostname or '')
+print(str(u.port or 5432))
+print(urllib.parse.unquote(u.username or ''))
+print((u.path or '').lstrip('/'))
+print(urllib.parse.unquote(u.password or ''))
+PY
+}
+
 cmd_backup() {
   require_layout
   docker_ok
@@ -560,6 +651,7 @@ cmd_backup() {
   release_dir="$(resolve_release)"
   timestamp="$(date -u +%Y%m%d_%H%M%S)"
   mkdir -p "${BACKUP_DIR}"
+  chown root:root "${BACKUP_DIR}"
   chmod 700 "${BACKUP_DIR}"
   backup_file="${BACKUP_DIR}/san_wa_${timestamp}.dump"
   tmp_file="${backup_file}.tmp"
@@ -573,15 +665,21 @@ cmd_backup() {
       die "pg_dump failed on bundled postgres container."
     fi
   else
-    local db_url net_name
+    local db_url net_name pg_fields=() pg_host pg_port pg_user pg_db pg_pw
     db_url="$(env_value "${release_dir}/.env" DATABASE_URL)"
     [[ -n "${db_url}" ]] || die "DATABASE_URL is empty in ${release_dir}/.env"
+    mapfile -t pg_fields < <(parse_pg_url "${db_url}") || true
+    (( ${#pg_fields[@]} >= 5 )) || { rm -f "${tmp_file}"; die "Could not parse DATABASE_URL (python3 required for external backup)."; }
+    pg_host="${pg_fields[0]}"; pg_port="${pg_fields[1]}"; pg_user="${pg_fields[2]}"; pg_db="${pg_fields[3]}"; pg_pw="${pg_fields[4]}"
     if command -v pg_dump >/dev/null 2>&1; then
-      pg_dump "${db_url}" -Fc > "${tmp_file}" || { rm -f "${tmp_file}"; die "pg_dump failed for external database."; }
+      PGPASSWORD="${pg_pw}" pg_dump -h "${pg_host}" -p "${pg_port}" -U "${pg_user}" -d "${pg_db}" -Fc > "${tmp_file}" \
+        || { rm -f "${tmp_file}"; die "pg_dump failed for external database."; }
     else
-      net_name="$(docker network ls --filter "name=${PROJECT_NAME}_internal" --format '{{.Name}}' | head -n 1 || true)"
-      docker run --rm ${net_name:+--network "${net_name}"} postgres:16-alpine \
-        pg_dump "${db_url}" -Fc > "${tmp_file}" || { rm -f "${tmp_file}"; die "pg_dump container failed for external database."; }
+      net_name="$(docker network ls --filter "name=${PROJECT_NAME}_data_net" --format '{{.Name}}' | head -n 1 || true)"
+      [[ -n "${net_name}" ]] || net_name="$(docker network ls --filter "name=${PROJECT_NAME}_internal" --format '{{.Name}}' | head -n 1 || true)"
+      PGPASSWORD="${pg_pw}" docker run --rm -e PGPASSWORD ${net_name:+--network "${net_name}"} postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93 \
+        pg_dump -h "${pg_host}" -p "${pg_port}" -U "${pg_user}" -d "${pg_db}" -Fc > "${tmp_file}" \
+        || { rm -f "${tmp_file}"; die "pg_dump container failed for external database."; }
     fi
   fi
   [[ -s "${tmp_file}" ]] || { rm -f "${tmp_file}"; die "Empty backup generated: ${tmp_file}"; }
@@ -632,13 +730,20 @@ cmd_restore() {
       sh -c 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "${dump_file}" \
       || die "pg_restore failed."
   else
-    local db_url
+    local db_url net_name pg_fields=() pg_host pg_port pg_user pg_db pg_pw
     db_url="$(env_value "${release_dir}/.env" DATABASE_URL)"
+    mapfile -t pg_fields < <(parse_pg_url "${db_url}") || true
+    (( ${#pg_fields[@]} >= 5 )) || die "Could not parse DATABASE_URL (python3 required for external restore)."
+    pg_host="${pg_fields[0]}"; pg_port="${pg_fields[1]}"; pg_user="${pg_fields[2]}"; pg_db="${pg_fields[3]}"; pg_pw="${pg_fields[4]}"
     if command -v pg_restore >/dev/null 2>&1; then
-      pg_restore --clean --if-exists --no-owner --dbname "${db_url}" < "${dump_file}" || die "External pg_restore failed."
+      PGPASSWORD="${pg_pw}" pg_restore --clean --if-exists --no-owner -h "${pg_host}" -p "${pg_port}" -U "${pg_user}" -d "${pg_db}" < "${dump_file}" \
+        || die "External pg_restore failed."
     else
-      docker run --rm -i postgres:16-alpine \
-        pg_restore --clean --if-exists --no-owner --dbname "${db_url}" < "${dump_file}" || die "External pg_restore failed."
+      net_name="$(docker network ls --filter "name=${PROJECT_NAME}_data_net" --format '{{.Name}}' | head -n 1 || true)"
+      [[ -n "${net_name}" ]] || net_name="$(docker network ls --filter "name=${PROJECT_NAME}_internal" --format '{{.Name}}' | head -n 1 || true)"
+      PGPASSWORD="${pg_pw}" docker run --rm -i -e PGPASSWORD ${net_name:+--network "${net_name}"} postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93 \
+        pg_restore --clean --if-exists --no-owner -h "${pg_host}" -p "${pg_port}" -U "${pg_user}" -d "${pg_db}" < "${dump_file}" \
+        || die "External pg_restore failed."
     fi
   fi
   log "Running migrations and restarting stack..."
@@ -663,22 +768,25 @@ cmd_seed() {
 cmd_reset_password() {
   require_layout
   docker_ok
-  local email="" password="" disable_2fa="false"
+  local email="" password="" use_stdin=0 disable_2fa="false"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --email) email="${2:-}"; shift 2 ;;
-      --password) password="${2:-}"; shift 2 ;;
+      --password-stdin) use_stdin=1; shift ;;
+      --password)
+        die "Passing --password on CLI argv is disabled (visible in process list). Pipe via --password-stdin or use interactive prompt."
+        ;;
       --disable-2fa) disable_2fa="true"; shift ;;
       *) die "Unknown reset-password flag: $1" ;;
     esac
   done
-  if [[ -z "${password}" ]]; then
-    if [[ -t 0 ]]; then
-      read -r -s -p "New administrator password (min 12 chars): " password
-      echo ""
-    else
-      die "Provide --password <new_password> in non-interactive mode."
-    fi
+  if [[ "${use_stdin}" -eq 1 ]]; then
+    IFS= read -r password || true
+  elif [[ -t 0 ]]; then
+    read -r -s -p "New administrator password (min 12 chars): " password
+    echo ""
+  else
+    die "Provide the new password via --password-stdin in non-interactive mode."
   fi
   (( ${#password} >= 12 )) || die "Password must be at least 12 characters."
   local release_dir
@@ -728,9 +836,23 @@ cmd_doctor() {
   fi
   [[ -f "${SHARED_ENV}" ]] && check_ok "Secrets file: ${SHARED_ENV}" || check_fail "Secrets missing: ${SHARED_ENV}"
   if [[ -f "${SHARED_ENV}" ]]; then
-    local env_mode
+    local env_mode env_owner
     env_mode="$(stat -c '%a' "${SHARED_ENV}" 2>/dev/null || true)"
+    env_owner="$(stat -c '%U:%G' "${SHARED_ENV}" 2>/dev/null || true)"
     [[ "${env_mode}" == "600" ]] && check_ok "Secrets permissions: 600" || check_warn "Secrets permissions: ${env_mode:-unknown} (expected 600)"
+    [[ "${env_owner}" == "root:root" ]] && check_ok "Secrets owner: root:root" || check_warn "Secrets owner is '${env_owner:-unknown}' (expected root:root to prevent deploy-user escalation)"
+  fi
+  if [[ -d "${RELEASES_DIR}" ]]; then
+    local rel_owner app_owner
+    app_owner="$(stat -c '%U:%G' "${APP_DIR}" 2>/dev/null || true)"
+    [[ "${app_owner}" == "root:root" ]] && check_ok "APP_DIR owner: root:root" || check_warn "APP_DIR owner is '${app_owner:-unknown}' (expected root:root to prevent symlink/release swap)"
+    rel_owner="$(stat -c '%U:%G' "${RELEASES_DIR}" 2>/dev/null || true)"
+    [[ "${rel_owner}" == "root:root" ]] && check_ok "Releases dir owner: root:root" || check_warn "Releases dir owner is '${rel_owner:-unknown}' (expected root:root)"
+  fi
+  if [[ -d "${APP_DIR}/repo" ]]; then
+    local repo_owner
+    repo_owner="$(stat -c '%U:%G' "${APP_DIR}/repo" 2>/dev/null || true)"
+    [[ "${repo_owner}" == "root:root" ]] && check_ok "Repo mirror owner: root:root" || check_warn "Repo mirror owner is '${repo_owner:-unknown}' (expected root:root)"
   fi
 
   if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
@@ -741,32 +863,57 @@ cmd_doctor() {
   command -v curl >/dev/null 2>&1 && check_ok "curl installed." || check_fail "curl missing."
 
   if [[ -L "${CURRENT_LINK}" && -d "$(readlink -f "${CURRENT_LINK}")" ]]; then
-    local release_dir port health_url
+    local release_dir port health_url api_running=0
     release_dir="$(readlink -f "${CURRENT_LINK}")"
     check_ok "Active release: ${release_dir}"
-    if compose_for "${release_dir}" run --rm --no-deps -T api node -e "
+    if has_bundled_profile "${release_dir}/.env" "bundled-redis"; then
+      local redis_pw
+      redis_pw="$(env_value "${release_dir}/.env" REDIS_PASSWORD)"
+      [[ -n "${redis_pw}" ]] && check_ok "Bundled Redis password configured (REDIS_PASSWORD)" || check_warn "Bundled Redis has no REDIS_PASSWORD set (recommended for production hardening)"
+    fi
+    if compose_for "${release_dir}" ps --status running --services 2>/dev/null | grep -qx api; then
+      api_running=1
+    fi
+    run_api_node() {
+      local script="$1"
+      if (( api_running == 1 )); then
+        compose_for "${release_dir}" exec -T -w /app/apps/api api node -e "${script}"
+      else
+        compose_for "${release_dir}" run --rm --no-deps -T -w /app/apps/api api node -e "${script}"
+      fi
+    }
+    sanitize_err() {
+      sed -E 's#://[^/@]+@#://<redacted>@#g' | tr '\n' ' ' | cut -c1-160
+    }
+
+    local pg_err
+    if pg_err="$(run_api_node "
       import('pg').then(async ({default: pg}) => {
         const p = new pg.Pool({ connectionString: process.env.DATABASE_URL });
         await p.query('SELECT 1');
         await p.end();
-      }).catch((e) => { console.error(e.message); process.exit(1); });
-    " >/dev/null 2>&1; then
+      }).catch((e) => { console.error(e.message || String(e)); process.exit(1); });
+    " 2>&1 >/dev/null)"; then
       check_ok "PostgreSQL connectivity (SELECT 1)"
     else
-      check_fail "PostgreSQL connectivity check failed"
+      check_fail "PostgreSQL connectivity check failed: $(printf '%s' "${pg_err}" | sanitize_err)"
     fi
-    local redis_out
-    redis_out="$(compose_for "${release_dir}" run --rm --no-deps -T api node -e "
+
+    local redis_out redis_err_file
+    redis_err_file="$(mktemp)"
+    trap 'rm -f "${redis_err_file:-}"' RETURN
+    redis_out="$(run_api_node "
       import('ioredis').then(async ({default: Redis}) => {
-        const r = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1 });
+        const r = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1, connectTimeout: 5000, retryStrategy: () => null });
         await r.ping();
         const cfg = await r.config('GET', 'maxmemory-policy').catch(() => []);
         console.log('POLICY=' + (cfg[1] || 'unknown'));
         await r.quit();
-      }).catch((e) => { console.error(e.message); process.exit(1); });
-    " 2>/dev/null || true)"
+      }).catch((e) => { console.error(e.message || String(e)); process.exit(1); });
+    " 2>"${redis_err_file}" || true)"
     if [[ "${redis_out}" == *"POLICY="* ]]; then
-      local pol="${redis_out#POLICY=}"
+      local pol="${redis_out#*POLICY=}"
+      pol="${pol%%$'\n'*}"
       check_ok "Redis connectivity (PING/PONG)"
       if [[ "${pol}" == "noeviction" ]]; then
         check_ok "Redis maxmemory-policy: noeviction"
@@ -774,8 +921,10 @@ cmd_doctor() {
         check_warn "Redis maxmemory-policy is '${pol}' (recommended: noeviction for BullMQ)"
       fi
     else
-      check_fail "Redis connectivity check failed"
+      check_fail "Redis connectivity check failed: $(sanitize_err < "${redis_err_file}")"
     fi
+    rm -f "${redis_err_file}"
+    trap - RETURN
 
     port="$(detect_proxy_port "${release_dir}")"
     health_url="http://127.0.0.1:${port}/health"
@@ -833,10 +982,10 @@ cmd_mount_vhost() {
   id -u "${vhost_user}" >/dev/null 2>&1 || die "System user does not exist: ${vhost_user}"
   local grp
   grp="$(id -gn "${vhost_user}")"
-  install -d -m 0750 -o "${vhost_user}" -g "${grp}" "${target_dir}/releases"
-  install -d -m 0700 -o "${vhost_user}" -g "${grp}" "${target_dir}/shared" "${target_dir}/backups" "${target_dir}/backups/postgres"
+  install -d -m 0750 -o root -g root "${target_dir}/releases"
+  install -d -m 0700 -o root -g root "${target_dir}/shared" "${target_dir}/backups" "${target_dir}/backups/postgres"
   [[ "${target_dir}" != "${APP_DIR}" && -f "${SHARED_ENV}" && ! -f "${target_dir}/shared/.env" ]] && \
-    install -m 0600 -o "${vhost_user}" -g "${grp}" "${SHARED_ENV}" "${target_dir}/shared/.env"
+    install -m 0600 -o root -g root "${SHARED_ENV}" "${target_dir}/shared/.env"
   local real_cfg
   real_cfg="$(readlink -f "${CONFIG_FILE}")"
   set_env_key "${real_cfg}" "SAN_WA_APP_DIR" "\"${target_dir}\"" 640
@@ -891,7 +1040,7 @@ cmd_uninstall() {
   if command -v systemctl >/dev/null 2>&1; then
     systemctl disable --now san-wa.service 2>/dev/null || true
   fi
-  rm -f /etc/systemd/system/san-wa.service /etc/cron.d/san-wa-backup /etc/sudoers.d/san-wa
+  rm -f /etc/systemd/system/san-wa.service /etc/cron.d/san-wa-backup /etc/logrotate.d/san-wa-backup /etc/sudoers.d/san-wa
   command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload || true
   if [[ "${PROXY_MODE}" == "standalone" && -n "${DOMAIN}" ]]; then
     rm -f "/etc/nginx/sites-enabled/${DOMAIN}.conf" "/etc/nginx/sites-available/${DOMAIN}.conf" "/etc/nginx/conf.d/${DOMAIN}.conf"

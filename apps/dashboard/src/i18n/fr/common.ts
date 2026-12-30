@@ -49,6 +49,12 @@ export const commonFr: DashboardDictionary['common'] = {
     suspended: 'suspendue',
     revoked: 'Révoquée',
   },
+  errorCodes: {
+    SSRF_BLOCKED: 'URL cible bloquée par la politique anti-SSRF (hôtes publics HTTPS requis en production).',
+    DRIVER_NOT_IMPLEMENTED: 'Ce driver WhatsApp est désactivé dans cette version (feuille de route/bêta). Utilisez waha_gows.',
+    ACCOUNT_LOCKED: 'Compte temporairement verrouillé après plusieurs tentatives échouées. Patientez avant de réessayer.',
+    CSRF_REJECTED: 'Requête inter-sites bloquée par la protection CSRF. Rechargez le tableau de bord et réessayez.',
+  },
   whatsNewModal: {
     title: 'Nouveautés de SAN WhatsApp Gateway',
     versionLabel: 'Version',

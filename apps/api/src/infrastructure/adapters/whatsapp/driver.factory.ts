@@ -1,7 +1,5 @@
-import type { WaDriverName, WhatsAppProviderPort } from '../../../domain/ports/whatsapp-provider.port.js';
+import { ProviderRequestError, type WaDriverName, type WhatsAppProviderPort } from '../../../domain/ports/whatsapp-provider.port.js';
 import type { AppEnv } from '../../config/env.js';
-import { BaileysAdapter } from './baileys.adapter.js';
-import { MetaCloudAdapter } from './meta-cloud.adapter.js';
 import { WahaGowsAdapter } from './waha-gows.adapter.js';
 
 export function createWhatsAppProvider(
@@ -9,11 +7,12 @@ export function createWhatsAppProvider(
   env: Pick<AppEnv, 'WAHA_BASE_URL' | 'WAHA_API_KEY' | 'WAHA_WEBHOOK_SECRET'>,
   options: { qrPollIntervalMs?: number } = {}
 ): WhatsAppProviderPort {
-  if (driver === 'baileys') {
-    return new BaileysAdapter();
-  }
-  if (driver === 'meta_cloud') {
-    return new MetaCloudAdapter();
+  if (driver === 'baileys' || driver === 'meta_cloud') {
+    throw new ProviderRequestError(
+      `WhatsApp driver '${driver}' is disabled (roadmap/beta). Set WA_DRIVER=waha_gows.`,
+      501,
+      'DRIVER_NOT_IMPLEMENTED'
+    );
   }
   return new WahaGowsAdapter({
     baseUrl: env.WAHA_BASE_URL,

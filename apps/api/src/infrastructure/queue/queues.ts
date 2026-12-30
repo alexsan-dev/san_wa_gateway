@@ -79,14 +79,14 @@ export class QueueManager {
     await queue.add('send', job, { jobId: `msg-${job.messageId}` });
   }
 
-  async enqueueWebhookDelivery(outboxId: string, delayMs = 0): Promise<void> {
+  async enqueueWebhookDelivery(outboxId: string, delayMs = 0, attempt = 0): Promise<void> {
     const queue = this.getWebhookQueue();
-    const attemptStamp = `${outboxId}-${Date.now()}`;
+    const jobId = `wh-${outboxId}-a${attempt}`;
     await queue.add(
       'deliver',
       { outboxId },
       {
-        jobId: delayMs === 0 ? `wh-${attemptStamp}` : `wh-retry-${attemptStamp}`,
+        jobId,
         delay: delayMs,
       }
     );

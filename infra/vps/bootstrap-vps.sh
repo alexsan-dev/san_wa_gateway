@@ -112,6 +112,10 @@ DEPLOY_HOME="${DEPLOY_HOME:-/home/${DEPLOY_USER}}"
 
 detect_app_dir() {
   local home="$1" candidates=()
+  if [[ -f /opt/san-wa/shared/.env ]]; then
+    printf '%s\n' /opt/san-wa
+    return
+  fi
   if [[ -f "${home}/htdocs/${DOMAIN}/shared/.env" ]]; then
     printf '%s\n' "${home}/htdocs/${DOMAIN}"
     return
@@ -131,7 +135,7 @@ detect_app_dir() {
     printf '[bootstrap-vps] Re-run with --app-dir <path>.\n' >&2
     return 1
   fi
-  printf '%s\n' "${home}"
+  printf '%s\n' /opt/san-wa
 }
 
 if [[ -z "${APP_DIR}" ]]; then
@@ -179,9 +183,11 @@ done
 if ! command -v docker >/dev/null 2>&1; then
   if [[ "${INSTALL_DOCKER}" -eq 1 ]]; then
     log "Installing Docker Engine..."
-    curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
-    sh /tmp/get-docker.sh
-    rm -f /tmp/get-docker.sh
+    docker_tmp="$(mktemp "${TMPDIR:-/tmp}/san-wa-get-docker.XXXXXX.sh")"
+    chmod 0700 "${docker_tmp}"
+    curl -fsSL https://get.docker.com -o "${docker_tmp}"
+    sh "${docker_tmp}" || { rm -f "${docker_tmp}"; die "Docker Engine installation failed."; }
+    rm -f "${docker_tmp}"
   else
     die "Docker is missing (pass --install-docker or install manually)."
   fi
@@ -198,9 +204,9 @@ DEPLOY_GROUP="$(id -gn "${DEPLOY_USER}")"
 DEPLOY_HOME="$(getent passwd "${DEPLOY_USER}" | cut -d: -f6)"
 
 log "Preparing layout: ${APP_DIR}"
-mkdir -p "${APP_DIR}"
-install -d -m 0750 -o "${DEPLOY_USER}" -g "${DEPLOY_GROUP}" "${APP_DIR}/releases"
-install -d -m 0700 -o "${DEPLOY_USER}" -g "${DEPLOY_GROUP}" \
+install -d -m 0750 -o root -g root "${APP_DIR}"
+install -d -m 0750 -o root -g root "${APP_DIR}/releases"
+install -d -m 0700 -o root -g root \
   "${APP_DIR}/shared" "${APP_DIR}/backups" "${APP_DIR}/backups/postgres"
 
 if [[ -f "${DEPLOY_PUBKEY}" ]]; then
@@ -217,21 +223,23 @@ fi
 
 if [[ -f "${APP_DIR}/shared/.env" && "${RESET_ENV}" -eq 0 ]]; then
   log "Preserving existing secrets: ${APP_DIR}/shared/.env"
-  chown "${DEPLOY_USER}:${DEPLOY_GROUP}" "${APP_DIR}/shared/.env"
+  chown root:root "${APP_DIR}/shared/.env"
   chmod 600 "${APP_DIR}/shared/.env"
 else
   if [[ "${AUTO_GENERATED_ENV}" -eq 1 ]]; then
     log "Generating secrets from .env.production.example..."
     [[ -n "${ADMIN_PASSWORD}" ]] || ADMIN_PASSWORD="$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | cut -c1-24)"
     POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+    REDIS_PASSWORD="$(openssl rand -hex 24)"
     WAHA_API_KEY="$(openssl rand -hex 24)"
     WAHA_WEBHOOK_SECRET="$(openssl rand -hex 32)"
     ENCRYPTION_KEY="$(openssl rand -hex 32)"
     DATABASE_URL_VAL="postgres://san_wa:${POSTGRES_PASSWORD}@postgres:5432/san_whatsapp_api"
-    REDIS_URL_VAL="redis://redis:6379/2"
+    REDIS_URL_VAL="redis://:${REDIS_PASSWORD}@redis:6379/2"
     GENERATED_ENV_TMP="$(mktemp "${TMPDIR:-/tmp}/san-wa-env.XXXXXX")"
     COMPOSE_PROFILES_VAL="bundled-postgres,bundled-redis" \
     POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
+    REDIS_PASSWORD="${REDIS_PASSWORD}" \
     DATABASE_URL_VAL="${DATABASE_URL_VAL}" \
     REDIS_URL_VAL="${REDIS_URL_VAL}" \
     DOMAIN="${DOMAIN}" \
@@ -252,6 +260,7 @@ else
         line = $0
         line = sub_lit(line, "__COMPOSE_PROFILES__", ENVIRON["COMPOSE_PROFILES_VAL"])
         line = sub_lit(line, "__POSTGRES_PASSWORD__", ENVIRON["POSTGRES_PASSWORD"])
+        line = sub_lit(line, "__REDIS_PASSWORD__", ENVIRON["REDIS_PASSWORD"])
         line = sub_lit(line, "__DATABASE_URL__", ENVIRON["DATABASE_URL_VAL"])
         line = sub_lit(line, "__REDIS_URL__", ENVIRON["REDIS_URL_VAL"])
         line = sub_lit(line, "__DOMAIN__", ENVIRON["DOMAIN"])
@@ -270,12 +279,13 @@ else
   if [[ -f "${APP_DIR}/shared/.env" ]]; then
     bak="${APP_DIR}/shared/.env.bak.$(date -u +%Y%m%d_%H%M%S)"
     cp -a "${APP_DIR}/shared/.env" "${bak}"
+    chown root:root "${bak}"
     chmod 600 "${bak}"
   fi
-  install -m 0600 -o "${DEPLOY_USER}" -g "${DEPLOY_GROUP}" "${ENV_SOURCE}" "${APP_DIR}/shared/.env"
+  install -m 0600 -o root -g root "${ENV_SOURCE}" "${APP_DIR}/shared/.env"
 fi
 
-log "Installing CLI /usr/local/sbin/san-wa, config, systemd, cron, and sudoers..."
+log "Installing CLI /usr/local/sbin/san-wa, config, systemd, cron, logrotate, and sudoers..."
 install -d -m 0750 /etc/san-wa
 install -o root -g root -m 0750 "${SCRIPT_DIR}/san-wa" /usr/local/sbin/san-wa
 ln -sfn /usr/local/sbin/san-wa /usr/local/sbin/san-wa-deploy
@@ -300,18 +310,23 @@ rm -f /etc/san-wa/san-wa.conf.tmp
 
 install -o root -g root -m 0644 "${SCRIPT_DIR}/san-wa.service" /etc/systemd/system/san-wa.service
 install -o root -g root -m 0644 "${SCRIPT_DIR}/san-wa-backup.cron" /etc/cron.d/san-wa-backup
+if [[ -f "${SCRIPT_DIR}/san-wa-backup.logrotate" ]]; then
+  install -o root -g root -m 0644 "${SCRIPT_DIR}/san-wa-backup.logrotate" /etc/logrotate.d/san-wa-backup
+fi
 touch /var/log/san-wa-backup.log && chmod 600 /var/log/san-wa-backup.log
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload
   systemctl enable san-wa.service >/dev/null
 fi
 
-cat > /etc/sudoers.d/san-wa <<EOF
+sudoers_tmp="$(mktemp "${TMPDIR:-/tmp}/san-wa-sudoers.XXXXXX")"
+cat > "${sudoers_tmp}" <<EOF
 Defaults:${DEPLOY_USER} !requiretty
-${DEPLOY_USER} ALL=(root) NOPASSWD: /usr/local/sbin/san-wa app-dir, /usr/local/sbin/san-wa current-release, /usr/local/sbin/san-wa up *, /usr/local/sbin/san-wa down, /usr/local/sbin/san-wa stop, /usr/local/sbin/san-wa boot, /usr/local/sbin/san-wa restart, /usr/local/sbin/san-wa restart *, /usr/local/sbin/san-wa rollback, /usr/local/sbin/san-wa rollback *, /usr/local/sbin/san-wa status, /usr/local/sbin/san-wa logs, /usr/local/sbin/san-wa logs *, /usr/local/sbin/san-wa backup, /usr/local/sbin/san-wa seed, /usr/local/sbin/san-wa seed *, /usr/local/sbin/san-wa doctor, /usr/local/sbin/san-wa whats-new, /usr/local/sbin/san-wa-deploy app-dir, /usr/local/sbin/san-wa-deploy current-release, /usr/local/sbin/san-wa-deploy up *, /usr/local/sbin/san-wa-deploy down, /usr/local/sbin/san-wa-deploy stop, /usr/local/sbin/san-wa-deploy boot, /usr/local/sbin/san-wa-deploy restart, /usr/local/sbin/san-wa-deploy restart *, /usr/local/sbin/san-wa-deploy rollback, /usr/local/sbin/san-wa-deploy rollback *, /usr/local/sbin/san-wa-deploy status, /usr/local/sbin/san-wa-deploy logs, /usr/local/sbin/san-wa-deploy logs *, /usr/local/sbin/san-wa-deploy backup, /usr/local/sbin/san-wa-deploy seed, /usr/local/sbin/san-wa-deploy seed *, /usr/local/sbin/san-wa-deploy doctor, /usr/local/sbin/san-wa-deploy whats-new
+${DEPLOY_USER} ALL=(root) NOPASSWD: /usr/local/sbin/san-wa app-dir, /usr/local/sbin/san-wa current-release, /usr/local/sbin/san-wa status, /usr/local/sbin/san-wa doctor, /usr/local/sbin/san-wa whats-new, /usr/local/sbin/san-wa down, /usr/local/sbin/san-wa stop, /usr/local/sbin/san-wa boot, /usr/local/sbin/san-wa backup, /usr/local/sbin/san-wa seed, /usr/local/sbin/san-wa restart, /usr/local/sbin/san-wa restart api, /usr/local/sbin/san-wa restart worker, /usr/local/sbin/san-wa restart dashboard, /usr/local/sbin/san-wa restart waha, /usr/local/sbin/san-wa restart postgres, /usr/local/sbin/san-wa restart redis, /usr/local/sbin/san-wa restart proxy, /usr/local/sbin/san-wa rollback, /usr/local/sbin/san-wa update --tag *, /usr/local/sbin/san-wa logs, /usr/local/sbin/san-wa logs api *, /usr/local/sbin/san-wa logs worker *, /usr/local/sbin/san-wa logs dashboard *, /usr/local/sbin/san-wa logs waha *, /usr/local/sbin/san-wa logs postgres *, /usr/local/sbin/san-wa logs redis *, /usr/local/sbin/san-wa logs proxy *, /usr/local/sbin/san-wa-deploy app-dir, /usr/local/sbin/san-wa-deploy current-release, /usr/local/sbin/san-wa-deploy status, /usr/local/sbin/san-wa-deploy doctor, /usr/local/sbin/san-wa-deploy whats-new, /usr/local/sbin/san-wa-deploy down, /usr/local/sbin/san-wa-deploy stop, /usr/local/sbin/san-wa-deploy boot, /usr/local/sbin/san-wa-deploy backup, /usr/local/sbin/san-wa-deploy seed, /usr/local/sbin/san-wa-deploy restart, /usr/local/sbin/san-wa-deploy rollback, /usr/local/sbin/san-wa-deploy update --tag *
 EOF
-chmod 0440 /etc/sudoers.d/san-wa
-visudo -cf /etc/sudoers.d/san-wa >/dev/null
+visudo -cf "${sudoers_tmp}" >/dev/null || { rm -f "${sudoers_tmp}"; die "Generated sudoers file failed syntax validation."; }
+install -o root -g root -m 0440 "${sudoers_tmp}" /etc/sudoers.d/san-wa
+rm -f "${sudoers_tmp}"
 
 if [[ "${SKIP_NGINX}" -eq 0 ]]; then
   command -v nginx >/dev/null 2>&1 || install_packages nginx
@@ -358,5 +373,9 @@ fi
 log "Host bootstrap complete."
 printf '  APP_DIR : %s\n  Config  : /etc/san-wa/san-wa.conf\n  CLI     : /usr/local/sbin/san-wa\n' "${APP_DIR}"
 if [[ -n "${GENERATED_ADMIN_PASSWORD}" ]]; then
-  printf '  Admin   : %s / %s\n' "${ADMIN_EMAIL}" "${GENERATED_ADMIN_PASSWORD}"
+  if [[ -t 1 ]]; then
+    printf '  Admin   : %s / %s\n' "${ADMIN_EMAIL}" "${GENERATED_ADMIN_PASSWORD}"
+  else
+    printf "  Admin   : %s (password saved in %s/shared/.env, root:root 0600)\n" "${ADMIN_EMAIL}" "${APP_DIR}"
+  fi
 fi

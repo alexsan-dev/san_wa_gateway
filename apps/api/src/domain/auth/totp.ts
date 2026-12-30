@@ -147,17 +147,17 @@ export function buildOtpAuthUri(params: {
 }
 
 /**
- * Generate unambiguous 8-character XXXX-XXXX single-use recovery codes.
+ * Generate unambiguous 16-character XXXX-XXXX-XXXX-XXXX single-use recovery codes (80-bit entropy).
  */
 export function generateRecoveryCodes(count = 8): string[] {
   const codes: string[] = [];
   for (let i = 0; i < count; i++) {
-    const bytes = crypto.randomBytes(8);
+    const bytes = crypto.randomBytes(16);
     let raw = '';
     for (const b of bytes) {
       raw += RECOVERY_ALPHABET[b & 31] ?? '2';
     }
-    codes.push(`${raw.slice(0, 4)}-${raw.slice(4, 8)}`);
+    codes.push(`${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}`);
   }
   return codes;
 }
@@ -166,6 +166,10 @@ export function normalizeRecoveryCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-export function hashRecoveryCode(raw: string): string {
-  return crypto.createHash('sha256').update(normalizeRecoveryCode(raw), 'utf8').digest('hex');
+export function hashRecoveryCode(raw: string, hmacKey?: string): string {
+  const normalized = normalizeRecoveryCode(raw);
+  if (hmacKey) {
+    return crypto.createHmac('sha256', hmacKey).update(normalized, 'utf8').digest('hex');
+  }
+  return crypto.createHash('sha256').update(normalized, 'utf8').digest('hex');
 }

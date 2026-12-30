@@ -68,6 +68,10 @@ describe('@san/contracts integrity', () => {
     expect(ERROR_HTTP_STATUS.PAIRING_ALREADY_CLAIMED).toBe(409);
     expect(ERROR_HTTP_STATUS.TOTP_REQUIRED).toBe(401);
     expect(ERROR_HTTP_STATUS.TOTP_INVALID).toBe(401);
+    expect(ERROR_HTTP_STATUS.SSRF_BLOCKED).toBe(422);
+    expect(ERROR_HTTP_STATUS.DRIVER_NOT_IMPLEMENTED).toBe(501);
+    expect(ERROR_HTTP_STATUS.ACCOUNT_LOCKED).toBe(429);
+    expect(ERROR_HTTP_STATUS.CSRF_REJECTED).toBe(403);
   });
 
   it('validates admin security and system info schemas', () => {
@@ -145,6 +149,25 @@ describe('@san/contracts integrity', () => {
       payload: { type: 'text', text: 'Test' },
     });
     expect(invalid.success).toBe(false);
+    if (!invalid.success) {
+      expect(invalid.error.issues[0]?.message).toBe('Invalid E.164 recipient or WhatsApp JID');
+    }
+
+    for (const badUrl of ['gopher://example.com/1', 'ftp://example.com/a.png', 'javascript:alert(1)']) {
+      expect(
+        SendMessageRequestSchema.safeParse({
+          sessionId: '550e8400-e29b-41d4-a716-446655440000',
+          to: '+2250701020304',
+          payload: { type: 'media', mediaUrl: badUrl },
+        }).success
+      ).toBe(false);
+      expect(
+        CreateAppRequestSchema.safeParse({
+          name: 'Bad Url App',
+          webhookUrl: badUrl,
+        }).success
+      ).toBe(false);
+    }
   });
 
   it('validates FlowDefinition and CreateAppRequest schemas', () => {

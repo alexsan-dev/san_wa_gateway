@@ -1,8 +1,17 @@
 # Caddy v2 Reverse Proxy Configuration for SAN WhatsApp Gateway.
 # Replace wa.example.com and 127.0.0.1:3000 with your domain and PROXY_BIND_PORT.
+# Note: Use TRUST_PROXY_HOPS=2 in shared/.env when Caddy sits in front of the container proxy.
 
 wa.example.com {
   encode zstd gzip
+
+  header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    Referrer-Policy "strict-origin-when-cross-origin"
+  }
 
   # Never expose internal WAHA webhook receiver publicly
   @internal path /internal/*

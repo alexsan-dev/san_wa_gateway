@@ -97,16 +97,18 @@ export function registerObservabilityRoutes(
 
   app.get('/api/v1/metrics/summary', { preHandler: requireAdmin }, async (req, reply) => {
     const since = new Date(Date.now() - 86_400_000);
-    const [sessions, recentMessages, dlqRows] = await Promise.all([
+    const [sessions, groupedMessages, dlqRows] = await Promise.all([
       deps.db.select().from(schema.waSessions),
       deps.db
         .select({
           sessionId: schema.messages.sessionId,
           direction: schema.messages.direction,
           status: schema.messages.status,
+          total: count(),
         })
         .from(schema.messages)
-        .where(gte(schema.messages.createdAt, since)),
+        .where(gte(schema.messages.createdAt, since))
+        .groupBy(schema.messages.sessionId, schema.messages.direction, schema.messages.status),
       deps.db
         .select({ total: count() })
         .from(schema.outboxEvents)
@@ -118,20 +120,21 @@ export function registerObservabilityRoutes(
     let messagesInbound24h = 0;
     let messagesFailed24h = 0;
 
-    for (const m of recentMessages) {
-      const entry = statsMap.get(m.sessionId) ?? { out: 0, in: 0, fail: 0 };
-      if (m.direction === 'outbound') {
-        messagesOutbound24h++;
-        entry.out++;
-        if (m.status === 'failed') {
-          messagesFailed24h++;
-          entry.fail++;
+    for (const row of groupedMessages) {
+      const n = Number(row.total ?? 0);
+      const entry = statsMap.get(row.sessionId) ?? { out: 0, in: 0, fail: 0 };
+      if (row.direction === 'outbound') {
+        messagesOutbound24h += n;
+        entry.out += n;
+        if (row.status === 'failed') {
+          messagesFailed24h += n;
+          entry.fail += n;
         }
       } else {
-        messagesInbound24h++;
-        entry.in++;
+        messagesInbound24h += n;
+        entry.in += n;
       }
-      statsMap.set(m.sessionId, entry);
+      statsMap.set(row.sessionId, entry);
     }
 
     const summary: MetricsSummaryDto = {

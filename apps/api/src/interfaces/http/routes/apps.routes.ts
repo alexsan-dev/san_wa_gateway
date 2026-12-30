@@ -27,7 +27,12 @@ export function registerAppsRoutes(
   app: FastifyInstance,
   deps: { db: DbClient; env: AppEnv; redis?: Redis }
 ): void {
-  const service = new AppsService(deps.db, deps.env.ENCRYPTION_KEY, deps.redis);
+  const service = new AppsService(
+    deps.db,
+    deps.env.ENCRYPTION_KEY,
+    deps.redis,
+    deps.env.SSRF_ALLOW_PRIVATE_HTTP
+  );
   const quotasService = new QuotasService(deps.db);
   const requireAdmin = buildRequireAdmin(deps.db);
 

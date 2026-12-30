@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { schema, type DbClient } from '../../infrastructure/db/client.js';
 import type { QueueManager } from '../../infrastructure/queue/queues.js';
+import { assertSafeEgressUrl } from '../../infrastructure/security/ssrf-guard.js';
 import { AppError } from '../../interfaces/http/errors/app-error.js';
 import { utcDayBucket, utcMonthBucket } from '../apps/quotas.service.js';
 
@@ -40,7 +41,8 @@ export class SendMessageService {
   constructor(
     private readonly db: DbClient,
     private readonly redis: Redis,
-    private readonly queueManager: QueueManager
+    private readonly queueManager: QueueManager,
+    private readonly allowPrivateHttp = false
   ) {}
 
   async enqueueMessage(input: {
@@ -50,13 +52,18 @@ export class SendMessageService {
     readonly requestId: string;
   }): Promise<SendMessageAcceptedData> {
     const { appId, request, idempotencyKey, requestId } = input;
+    if (request.payload.type === 'media') {
+      await assertSafeEgressUrl(request.payload.mediaUrl, { allowPrivateHttp: this.allowPrivateHttp });
+    }
     const remoteJid = toGatewayJid(request.to);
     const now = new Date();
     const day = utcDayBucket(now);
     const month = utcMonthBucket(now);
     const payloadJson = JSON.stringify(request.payload);
 
-    const res = await this.db.execute(sql`
+    let res;
+    try {
+      res = await this.db.execute(sql`
       WITH sess AS (
         SELECT id, status, timelock_until
         FROM wa_sessions
@@ -135,6 +142,31 @@ export class SendMessageService {
         (SELECT id::text FROM ins_outbox) AS outbox_id,
         (SELECT count(*)::int FROM ins_audit) AS audit_count
     `);
+    } catch (err: unknown) {
+      const pgCode =
+        (err as { code?: string; cause?: { code?: string } } | null)?.code ??
+        (err as { cause?: { code?: string } } | null)?.cause?.code;
+      if (pgCode === '23505') {
+        const existing = await this.db
+          .select()
+          .from(schema.messages)
+          .where(and(eq(schema.messages.appId, appId), eq(schema.messages.idempotencyKey, idempotencyKey)))
+          .limit(1);
+        const found = existing[0];
+        if (found) {
+          return {
+            id: found.id,
+            status: 'queued',
+            sessionId: found.sessionId,
+            appId,
+            idempotencyKey,
+            acceptedAt: found.createdAt.toISOString(),
+          };
+        }
+        throw new AppError('CONFLICT', 'Duplicate idempotency key detected for this application.');
+      }
+      throw err;
+    }
 
     const row = res.rows[0] as unknown as EnqueueCteRow | undefined;
     if (!row?.message_id) {

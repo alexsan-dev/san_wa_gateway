@@ -1,4 +1,5 @@
 import { z } from '../zod.js';
+import { ExternalHttpUrlSchema } from './url.js';
 
 export const AppStatusSchema = z.enum(['active', 'suspended']).openapi('AppStatus');
 
@@ -11,7 +12,7 @@ export const AppDtoSchema = z
     id: z.string().uuid(),
     name: z.string().min(2).max(120),
     status: AppStatusSchema,
-    webhookUrl: z.string().url().nullable(),
+    webhookUrl: ExternalHttpUrlSchema.nullable(),
     hasWebhookSecret: z.boolean(),
     createdAt: z.string().datetime(),
   })
@@ -20,7 +21,7 @@ export const AppDtoSchema = z
 export const CreateAppRequestSchema = z
   .object({
     name: z.string().trim().min(2).max(120),
-    webhookUrl: z.string().url().nullable().optional(),
+    webhookUrl: ExternalHttpUrlSchema.nullable().optional(),
     webhookSecret: z.string().min(16).max(256).optional(),
   })
   .openapi('CreateAppRequest');
@@ -29,7 +30,7 @@ export const UpdateAppRequestSchema = z
   .object({
     name: z.string().trim().min(2).max(120).optional(),
     status: AppStatusSchema.optional(),
-    webhookUrl: z.string().url().nullable().optional(),
+    webhookUrl: ExternalHttpUrlSchema.nullable().optional(),
     webhookSecret: z.string().min(16).max(256).optional(),
   })
   .openapi('UpdateAppRequest');

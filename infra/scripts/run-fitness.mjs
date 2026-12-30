@@ -304,6 +304,72 @@ function checkOssAntiLeakAndEnglishHygiene() {
   console.info('[fitness] Public OSS anti-leak and English checks passed.');
 }
 
+function checkSecurityInvariants() {
+  console.info('\n[fitness] Checking security & Compose hardening invariants...');
+  const violations = [];
+
+  for (const file of collectTsSourceFiles(path.join(ROOT, 'apps/api/src'))) {
+    const content = fs.readFileSync(file, 'utf8');
+    if (/\btrustProxy\s*:\s*true\b/.test(content)) {
+      violations.push(`${path.relative(ROOT, file)}: literal trustProxy: true is forbidden`);
+    }
+  }
+
+  for (const file of collectTsSourceFiles(path.join(ROOT, 'packages/contracts/src/schemas'))) {
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    lines.forEach((line, idx) => {
+      if (/\b(webhookUrl|mediaUrl|proxyUrl|url)\s*:\s*z\.string\(\)\.url\(/.test(line)) {
+        violations.push(`${path.relative(ROOT, file)}:${idx + 1}: bare z.string().url() on egress field`);
+      }
+    });
+  }
+
+  const outboundWorkerPath = path.join(ROOT, 'apps/api/src/infrastructure/workers/outbound.worker.ts');
+  if (fs.existsSync(outboundWorkerPath)) {
+    const ow = fs.readFileSync(outboundWorkerPath, 'utf8');
+    if (/throw\s+new\s+Error\([^)]*Warm-up daily cap reached/.test(ow)) {
+      violations.push('outbound.worker.ts: must defer warm-up cap via DelayedError instead of throwing');
+    }
+  }
+
+  const yamlLib = require(path.join(ROOT, 'packages/contracts/node_modules/yaml/dist/index.js'));
+  const prodCompose = yamlLib.parse(fs.readFileSync(path.join(ROOT, 'infra/docker-compose.yml'), 'utf8'));
+  const services = prodCompose?.services ?? {};
+  for (const [svcName, svc] of Object.entries(services)) {
+    const img = String(svc?.image ?? '');
+    if (/:gows\b/.test(img) && !/@sha256:/.test(img)) {
+      violations.push(`infra/docker-compose.yml: ${svcName}.image uses unpinned :gows tag (${img})`);
+    }
+    if (/:latest\b/.test(img) && !img.includes('${IMAGE_TAG')) {
+      violations.push(`infra/docker-compose.yml: ${svcName}.image uses unpinned :latest tag (${img})`);
+    }
+    if (['api', 'worker', 'dashboard', 'proxy'].includes(svcName)) {
+      if (!svc?.healthcheck) {
+        violations.push(`infra/docker-compose.yml: ${svcName} is missing healthcheck`);
+      }
+      const logOpts = svc?.logging?.options ?? {};
+      if (!logOpts['max-size'] || !logOpts['max-file']) {
+        violations.push(`infra/docker-compose.yml: ${svcName} is missing logging max-size/max-file`);
+      }
+    }
+  }
+
+  const wahaNets = new Set(Array.isArray(services.waha?.networks) ? services.waha.networks : []);
+  const pgNets = new Set(Array.isArray(services.postgres?.networks) ? services.postgres.networks : []);
+  const redisNets = new Set(Array.isArray(services.redis?.networks) ? services.redis.networks : []);
+  for (const net of wahaNets) {
+    if (pgNets.has(net) || redisNets.has(net)) {
+      violations.push(`infra/docker-compose.yml: waha shares network '${net}' with postgres/redis`);
+    }
+  }
+
+  if (violations.length > 0) {
+    console.error('[fitness] Security invariants failed:\n - ' + violations.join('\n - '));
+    process.exit(1);
+  }
+  console.info('[fitness] Security & Compose hardening invariants passed.');
+}
+
 runStep('dependency-cruiser', 'pnpm', [
   'exec',
   'depcruise',
@@ -332,6 +398,7 @@ runStep('audit_magic_values', 'bash', ['infra/scripts/audit-magic-values.sh', 'a
 checkOpenApiDrift();
 checkShellSyntax();
 checkComposeTopology();
+checkSecurityInvariants();
 checkI18nParity();
 checkOssAntiLeakAndEnglishHygiene();
 

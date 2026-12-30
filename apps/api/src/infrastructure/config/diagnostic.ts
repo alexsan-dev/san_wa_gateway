@@ -35,6 +35,15 @@ export function failWithDiagnostic(opts: DiagnosticOptions, cause?: unknown): ne
 /** Maps well-known Node.js errors to a specific diagnostic, else uses the fallback. */
 export function diagnoseStartupError(err: unknown, fallback: DiagnosticOptions): DiagnosticOptions {
   const code = (err as { code?: unknown } | null)?.code;
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (msg.includes('ERR_INSECURE_PROD_DEFAULTS')) {
+    return {
+      code: 'ERR_INSECURE_PROD_DEFAULTS',
+      message: 'Refusing to start in production with development default secrets.',
+      fix: 'Generate unique values in shared/.env (or re-run sudo ./install.sh --reset-env) and restart.',
+      anchor: 'err-insecure-prod-defaults',
+    };
+  }
   if (code === 'EADDRINUSE') {
     return {
       code: 'ERR_PORT_IN_USE',

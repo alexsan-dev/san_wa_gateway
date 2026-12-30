@@ -202,28 +202,19 @@ jobs:
             "sudo -n '${REMOTE_CLI}' current-release" 2>/dev/null || true)"
           echo "PREVIOUS_RELEASE=${PREVIOUS_RELEASE}" >> "$GITHUB_ENV"
 
-      - name: Package & deploy release archive
+      - name: Deploy prebuilt GHCR image tag
         if: steps.check_secrets.outputs.enabled == 'true'
+        env:
+          DEPLOY_IMAGE_TAG: ${{ vars.DEPLOY_IMAGE_TAG || '' }}
         run: |
-          RELEASE_ID="$(date -u +%Y%m%d_%H%M%S)_${GITHUB_SHA::7}"
-          echo "RELEASE_ID=${RELEASE_ID}" >> "$GITHUB_ENV"
-          git archive --format=tar.gz -o "/tmp/san-wa-${RELEASE_ID}.tar.gz" HEAD
-          scp -P "${VPS_PORT}" "/tmp/san-wa-${RELEASE_ID}.tar.gz" "${VPS_USER}@${VPS_HOST}:/tmp/san-wa-${RELEASE_ID}.tar.gz"
-
-          ssh -p "${VPS_PORT}" -o BatchMode=yes -o ServerAliveInterval=30 "${VPS_USER}@${VPS_HOST}" \
-            "RELEASE_ID='${RELEASE_ID}' REMOTE_APP_DIR='${REMOTE_APP_DIR}' REMOTE_CLI='${REMOTE_CLI}' bash -s" <<'EOF'
-          set -euo pipefail
-          REL_DIR="${REMOTE_APP_DIR}/releases/${RELEASE_ID}"
-          if [ ! -f "${REMOTE_APP_DIR}/shared/.env" ]; then
-            echo "::error::[ERR_ENV_MISSING] ${REMOTE_APP_DIR}/shared/.env missing on VPS. -> Fix: run ./install.sh or ./infra/scripts/provision-vps.sh on the server. -> Docs: https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md#err-env-missing"
+          RELEASE_TAG="${DEPLOY_IMAGE_TAG:-sha-${GITHUB_SHA::7}}"
+          if [[ ! "${RELEASE_TAG}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ || "${RELEASE_TAG}" == *".."* ]]; then
+            echo "::error::[ERR_DEPLOY_INVALID_DIR] Invalid GHCR image tag: ${RELEASE_TAG} -> Fix: use an alphanumeric tag (letters, digits, '.', '_', '-') without '..'. -> Docs: https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md#err-deploy-invalid-dir"
             exit 1
           fi
-          mkdir -p "${REL_DIR}"
-          tar -xzf "/tmp/san-wa-${RELEASE_ID}.tar.gz" -C "${REL_DIR}"
-          rm -f "/tmp/san-wa-${RELEASE_ID}.tar.gz"
-          ln -sfn "${REMOTE_APP_DIR}/shared/.env" "${REL_DIR}/.env"
-          sudo -n "${REMOTE_CLI}" up "${RELEASE_ID}" --build-local </dev/null
-          EOF
+          echo "RELEASE_ID=${RELEASE_TAG}" >> "$GITHUB_ENV"
+          ssh -p "${VPS_PORT}" -o BatchMode=yes -o ServerAliveInterval=30 "${VPS_USER}@${VPS_HOST}" \
+            "sudo -n '${REMOTE_CLI}' update --tag '${RELEASE_TAG}' </dev/null"
 
       - name: Verify live HTTPS healthcheck
         if: steps.check_secrets.outputs.enabled == 'true'
@@ -250,4 +241,4 @@ jobs:
             exit 0
           fi
           ssh -p "${VPS_PORT}" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
-            "sudo -n '${REMOTE_CLI}' rollback '${PREVIOUS_RELEASE}'" || true
+            "sudo -n '${REMOTE_CLI}' rollback" || true

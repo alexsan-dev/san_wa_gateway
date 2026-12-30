@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+### Security
+- **SSRF Egress Guard:** Added `safeFetch` with DNS pinning, full 128-bit IPv4/IPv6 CIDR blocklist (including NAT64/6to4/Teredo/mapped/metadata), HTTPS enforcement by default, redirect re-validation, cross-origin secret stripping, and `> 64 KiB` body cap returning `422 SSRF_BLOCKED` across webhooks, FSM actions, media, and proxy inputs.
+- **Auth, CSRF & Crypto Hardening:** Added `TRUST_PROXY_HOPS` parsing and CSRF pre-handler (`403 CSRF_REJECTED`), Redis atomic Lua admin login lockout (`429 ACCOUNT_LOCKED`), pinned Argon2id concurrency semaphore (`max 2`), active session token rotation on password change, 80-bit keyed HMAC TOTP recovery codes, and linear-time ReDoS regex validation for FSM triggers.
+- **Fail-Closed Defaults & Host Isolation:** Enforced `ERR_INSECURE_PROD_DEFAULTS` in production, fail-closed disabled roadmap drivers (`501 DRIVER_NOT_IMPLEMENTED`), `root:root` ownership checks on `APP_DIR`/`releases`/`repo`/`shared/.env`, atomic `install -m 0440` hardened `sudoers`, isolated Docker Compose networks (`data_net`, `waha_net`, `edge`) with pinned `@sha256:` digests, `read_only`, `cap_drop: ALL`, `REDIS_PASSWORD` support, and CSP/HSTS proxy templates.
+
+### Fixed
+- **WAHA GOWS `poll.vote` & `@lid` Resolution:** Updated `parseWahaInboundWebhook` to handle nested WAHA GOWS `{ poll, vote, _data }` payloads (retaining flat legacy compatibility), resolve `pollMessageId` across `@lid`/`@c.us` via escaped stanza-ID fallback lookup (`poll-lookup.ts`), resolve 1-to-1 `@lid` senders via `_data.Info.SenderAlt`, avoid fabricating `@c.us` on empty JIDs, and ignore `fromMe`, `message.reaction`, `poll.vote.failed`, `status@broadcast`, and `@newsletter` events cleanly.
+- **`san-wa doctor` Connectivity Checks:** Fixed PostgreSQL and Redis probes to execute inside `/app/apps/api` with sanitized errors, bounded timeouts, and `REDIS_PASSWORD` / ownership diagnostics.
+- **Outbox & DB Reliability:** Added additive migration `0002_hardening_indexes_and_idempotency.sql` (per-app idempotency uniqueness and query indexes), outbound outbox sweeper, warm-up `DelayedError` deferral, inactive-session quota refund, and deterministic webhook job IDs (`wh-<outboxId>-a<attempt>`).
+
+### Changed
+- Upgraded runtime and build dependencies (`next 15.5.31`, `drizzle-orm 0.45.4`, `bullmq 5.81.6`, `sharp 0.35.6`, `vitest 3.2.7`, `@usebruno/cli 4.4.0`) and removed `message.reaction` from default `WHATSAPP_HOOK_EVENTS`.
+- Updated Dashboard EN/FR i18n error dictionaries (324 keys parity), labeled `baileys`/`meta_cloud` drivers as roadmap/disabled, added Bruno negative security tests (`422`/`403`), and synced `docs/INSTALL.md`, `docs/OPERATIONS.md`, `docs/RUNBOOKS.md`, `docs/CICD_OPTIONAL.md`, `docs/TROUBLESHOOTING.md`, `SECURITY.md`, `README.md`, and `README.fr.md`.
+
+### Added
+- Added `infra/vps/san-wa-backup.logrotate`, `packages/contracts/src/schemas/url.ts`, `apps/api/src/application/inbound/poll-lookup.ts`, and unit/integration security and WAHA GOWS webhook regression suites.
+
 ## [0.2.2] - 2026-12-13
 
 ### Added

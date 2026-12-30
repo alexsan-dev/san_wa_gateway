@@ -21,9 +21,10 @@ export class FsmOrchestratorService {
     db: DbClient,
     private readonly redis: Redis,
     queueManager: QueueManager,
-    encryptionKey: string
+    encryptionKey: string,
+    allowPrivateHttp = false
   ) {
-    this.actionRunner = new FsmActionRunner(db, queueManager, encryptionKey);
+    this.actionRunner = new FsmActionRunner(db, queueManager, encryptionKey, allowPrivateHttp);
     this.repo = new FsmRepository(db);
   }
 

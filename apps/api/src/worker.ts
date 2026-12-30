@@ -7,6 +7,7 @@ import { createDb, createDbPool } from './infrastructure/db/client.js';
 import { waitForBackingServices } from './infrastructure/db/startup-retry.js';
 import { QueueManager } from './infrastructure/queue/queues.js';
 import { createRedisClient } from './infrastructure/redis/client.js';
+import { OutboundOutboxSweeper } from './infrastructure/workers/outbound-outbox.sweeper.js';
 import { OutboundWorkerPool } from './infrastructure/workers/outbound.worker.js';
 import { WebhookOutboxWorker } from './infrastructure/workers/webhook-outbox.worker.js';
 
@@ -38,11 +39,16 @@ export async function startWorkerProcess(): Promise<() => Promise<void>> {
   const webhookWorker = new WebhookOutboxWorker(db, redis, env.REDIS_URL, queueManager, {
     encryptionKey: env.ENCRYPTION_KEY,
     maxAttempts: env.WEBHOOK_MAX_ATTEMPTS,
+    allowPrivateHttp: env.SSRF_ALLOW_PRIVATE_HTTP,
   });
   webhookWorker.start();
 
+  const outboundSweeper = new OutboundOutboxSweeper(db, queueManager);
+  outboundSweeper.start();
+
   const stop = async (): Promise<void> => {
     clearInterval(syncTimer);
+    outboundSweeper.stop();
     await outboundPool.closeAll();
     await webhookWorker.close();
     await queueManager.closeAll();

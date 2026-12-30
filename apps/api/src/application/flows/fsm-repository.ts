@@ -44,7 +44,14 @@ export class FsmRepository {
       .select({ appId: schema.flows.appId, definition: schema.flowVersions.definition })
       .from(schema.flowVersions)
       .innerJoin(schema.flows, eq(schema.flowVersions.flowId, schema.flows.id))
-      .where(and(eq(schema.flowVersions.flowId, flowId), eq(schema.flowVersions.version, version)))
+      .innerJoin(schema.apps, eq(schema.apps.id, schema.flows.appId))
+      .where(
+        and(
+          eq(schema.flowVersions.flowId, flowId),
+          eq(schema.flowVersions.version, version),
+          eq(schema.apps.status, 'active')
+        )
+      )
       .limit(1);
     const row = rows[0];
     if (!row) return null;
@@ -63,9 +70,18 @@ export class FsmRepository {
           eq(schema.flowVersions.version, schema.flows.activeVersion)
         )
       )
+      .innerJoin(schema.apps, eq(schema.apps.id, schema.flows.appId))
+      .innerJoin(
+        schema.appSessionQuotas,
+        and(
+          eq(schema.appSessionQuotas.appId, schema.flows.appId),
+          eq(schema.appSessionQuotas.sessionId, sessionId)
+        )
+      )
       .where(
         and(
           eq(schema.flows.isEnabled, true),
+          eq(schema.apps.status, 'active'),
           or(eq(schema.flows.sessionId, sessionId), isNull(schema.flows.sessionId))
         )
       )

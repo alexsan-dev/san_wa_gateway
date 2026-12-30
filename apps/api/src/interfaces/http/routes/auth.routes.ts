@@ -53,7 +53,12 @@ export function registerAuthRoutes(
   app.post('/api/v1/auth/logout', { preHandler: requireAdmin }, async (req, reply) => {
     const admin = req.adminUser!;
     await authService.logout(admin.sessionId, admin.adminUserId, req.sanRequestId);
-    reply.clearCookie(ADMIN_SESSION_COOKIE, { path: '/' });
+    reply.clearCookie(ADMIN_SESSION_COOKIE, {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: deps.env.NODE_ENV === 'production',
+    });
     return sendSuccess(reply, req.sanRequestId, { revoked: true as const }, 200);
   });
 
@@ -80,13 +85,20 @@ export function registerAuthRoutes(
     async (req, reply) => {
       const admin = req.adminUser!;
       const body = parseWithSchema(ChangePasswordRequestSchema, req.body);
-      const data = await authService.changePassword(
+      const result = await authService.changePassword(
         admin.adminUserId,
         admin.sessionId,
         body,
         req.sanRequestId
       );
-      return sendSuccess(reply, req.sanRequestId, data, 200);
+      reply.setCookie(ADMIN_SESSION_COOKIE, result.rawSessionToken, {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        secure: deps.env.NODE_ENV === 'production',
+        expires: result.expiresAt,
+      });
+      return sendSuccess(reply, req.sanRequestId, result.data, 200);
     }
   );
 

@@ -1,4 +1,5 @@
 import { z } from '../zod.js';
+import { ProxyUrlSchema } from './url.js';
 
 export const WaDriverSchema = z.enum(['waha_gows', 'baileys', 'meta_cloud']).openapi('WaDriver');
 
@@ -30,7 +31,7 @@ export const CreateSessionRequestSchema = z
       .regex(/^[a-z0-9][a-z0-9_-]{1,62}$/)
       .optional(),
     driver: WaDriverSchema.default('waha_gows').optional(),
-    proxyUrl: z.string().url().nullable().optional(),
+    proxyUrl: ProxyUrlSchema.nullable().optional(),
   })
   .openapi('CreateSessionRequest');
 
@@ -38,7 +39,7 @@ export const UpdateSessionRequestSchema = z
   .object({
     label: z.string().trim().min(2).max(120).optional(),
     status: z.enum(['disconnected', 'active', 'paused']).optional(),
-    proxyUrl: z.string().url().nullable().optional(),
+    proxyUrl: ProxyUrlSchema.nullable().optional(),
   })
   .openapi('UpdateSessionRequest');
 

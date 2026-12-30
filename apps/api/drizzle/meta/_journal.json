@@ -15,6 +15,13 @@
       "when": 1796999200000,
       "tag": "0001_admin_security_totp",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798600000000,
+      "tag": "0002_hardening_indexes_and_idempotency",
+      "breakpoints": true
     }
   ]
 }

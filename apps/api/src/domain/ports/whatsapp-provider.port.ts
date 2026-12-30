@@ -95,8 +95,16 @@ export type WaInboundEvent =
       readonly sessionName: string;
       readonly providerMsgId: string;
       readonly pollProviderMsgId: string;
+      readonly pollStanzaId?: string | null;
+      readonly pollQuestion?: string | null;
       readonly fromJid: string;
       readonly selectedOptions: readonly string[];
+      readonly occurredAt: Date;
+    }
+  | {
+      readonly kind: 'ignored';
+      readonly sessionName: string;
+      readonly reason: string;
       readonly occurredAt: Date;
     }
   | {
