@@ -5,7 +5,7 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-SAN_WA_VERSION="0.3.1"
+SAN_WA_VERSION="0.3.2"
 
 CONFIG_FILE="${SAN_WA_CONFIG:-}"
 if [[ -z "${CONFIG_FILE}" ]]; then
@@ -83,6 +83,7 @@ Database, Admin & Maintenance:
   reset-password [--email E] [--password P] [--disable-2fa]
                                    Break-glass admin password reset (and optional 2FA reset).
   doctor                           Run full diagnostics (permissions, DB, Redis noeviction, health).
+  check-update                     Check GitHub Releases for a newer SAN WhatsApp Gateway version.
   whats-new                        Show installed gateway version and latest release highlights.
 
 Vhost & Installation Helpers:
@@ -110,6 +111,30 @@ validate_safe_token() {
   local val="$1" label="${2:-identifier}"
   [[ "${val}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || die "Invalid ${label}: ${val}"
   [[ "${val}" != *".."* ]] || die "Invalid ${label} (traversal forbidden): ${val}"
+}
+
+version_gt() {
+  local a="${1#v}" b="${2#v}"
+  a="${a%%-*}"; b="${b%%-*}"
+  [[ "${a}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "${b}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  local a1 a2 a3 b1 b2 b3
+  IFS='.' read -r a1 a2 a3 <<< "${a}"
+  IFS='.' read -r b1 b2 b3 <<< "${b}"
+  (( a1 != b1 )) && { (( a1 > b1 )); return; }
+  (( a2 != b2 )) && { (( a2 > b2 )); return; }
+  (( a3 > b3 ))
+}
+
+fetch_latest_release_tag() {
+  [[ "${SAN_WA_NO_UPDATE_CHECK:-0}" == "1" ]] && return 0
+  command -v curl >/dev/null 2>&1 || return 0
+  local resp tag
+  resp="$(curl -fsSL --max-time 3 -H 'Accept: application/vnd.github+json' \
+    'https://api.github.com/repos/alexsan-dev/san_wa_gateway/releases/latest' 2>/dev/null || true)"
+  tag="$(printf '%s' "${resp}" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+  if [[ "${tag}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    [[ "${tag}" == v* ]] && printf '%s\n' "${tag}" || printf 'v%s\n' "${tag}"
+  fi
 }
 
 require_config() {
@@ -550,6 +575,18 @@ cmd_update() {
     fi
     die "Update failed."
   fi
+  if ! is_sudo_non_root && [[ -f "${new_dir}/infra/vps/san-wa" ]] && bash -n "${new_dir}/infra/vps/san-wa" >/dev/null 2>&1; then
+    if ! cmp -s "${new_dir}/infra/vps/san-wa" /usr/local/sbin/san-wa 2>/dev/null; then
+      local next_cli_ver
+      next_cli_ver="$(sed -nE 's/^SAN_WA_VERSION="([^"]+)"/\1/p' "${new_dir}/infra/vps/san-wa" | head -n 1)"
+      install -o root -g root -m 0750 "${new_dir}/infra/vps/san-wa" /usr/local/sbin/san-wa
+      ln -sfn /usr/local/sbin/san-wa /usr/local/sbin/san-wa-deploy
+      log "Updated host CLI /usr/local/sbin/san-wa (${SAN_WA_VERSION} -> ${next_cli_ver:-updated})."
+    fi
+    if [[ -f "${new_dir}/infra/vps/san-wa-backup.logrotate" ]]; then
+      install -o root -g root -m 0644 "${new_dir}/infra/vps/san-wa-backup.logrotate" /etc/logrotate.d/san-wa-backup
+    fi
+  fi
   log "Update completed cleanly (${new_id})."
 }
 
@@ -866,6 +903,15 @@ cmd_doctor() {
     local release_dir port health_url api_running=0
     release_dir="$(readlink -f "${CURRENT_LINK}")"
     check_ok "Active release: ${release_dir}"
+    if [[ -f "${release_dir}/infra/vps/san-wa" ]]; then
+      local release_cli_ver
+      release_cli_ver="$(sed -nE 's/^SAN_WA_VERSION="([^"]+)"/\1/p' "${release_dir}/infra/vps/san-wa" | head -n 1)"
+      if [[ -n "${release_cli_ver}" && "${release_cli_ver}" != "${SAN_WA_VERSION}" ]]; then
+        check_warn "CLI binary (v${SAN_WA_VERSION}) differs from active release (v${release_cli_ver}); run: sudo install -o root -g root -m 0750 \"${release_dir}/infra/vps/san-wa\" /usr/local/sbin/san-wa"
+      elif [[ -n "${release_cli_ver}" ]]; then
+        check_ok "CLI version matches active release (v${SAN_WA_VERSION})"
+      fi
+    fi
     if has_bundled_profile "${release_dir}/.env" "bundled-redis"; then
       local redis_pw
       redis_pw="$(env_value "${release_dir}/.env" REDIS_PASSWORD)"
@@ -941,15 +987,45 @@ cmd_doctor() {
   (( errors == 0 ))
 }
 
+cmd_check_update() {
+  local latest=""
+  printf 'SAN WhatsApp Gateway CLI: v%s\n' "${SAN_WA_VERSION}"
+  if [[ "${SAN_WA_NO_UPDATE_CHECK:-0}" == "1" ]]; then
+    printf 'Update check skipped (SAN_WA_NO_UPDATE_CHECK=1).\n'
+    return 0
+  fi
+  latest="$(fetch_latest_release_tag || true)"
+  if [[ -z "${latest}" ]]; then
+    printf 'Could not reach GitHub Releases (offline or rate-limited).\n'
+    return 0
+  fi
+  if version_gt "${latest}" "${SAN_WA_VERSION}"; then
+    printf 'Update available: %s (installed: v%s)\n' "${latest}" "${SAN_WA_VERSION}"
+    printf 'Upgrade with: sudo san-wa update --tag %s\n' "${latest}"
+    printf 'Or run the wizard: sudo npx @alexsan-dev/san-wa-gateway@latest\n'
+  else
+    printf 'Up to date (latest release: %s).\n' "${latest}"
+  fi
+}
+
 cmd_whats_new() {
   require_config
   local target=""
   [[ -L "${CURRENT_LINK}" ]] && target="$(readlink -f "${CURRENT_LINK}")"
-  local tag=""
+  local tag="" latest=""
   [[ -r "${SHARED_ENV}" ]] && tag="$(env_value "${SHARED_ENV}" IMAGE_TAG)"
+  latest="$(fetch_latest_release_tag || true)"
   printf 'SAN WhatsApp Gateway (%s)\n' "${DOMAIN:-unconfigured}"
+  printf '  CLI version    : v%s\n' "${SAN_WA_VERSION}"
   printf '  Active release : %s\n' "${target:-none}"
-  printf '  Image tag      : %s\n\n' "${tag:-latest}"
+  printf '  Image tag      : %s\n' "${tag:-latest}"
+  if [[ -n "${latest}" ]] && version_gt "${latest}" "${SAN_WA_VERSION}"; then
+    printf '  Latest release : %s (update available — run: sudo san-wa update --tag %s)\n\n' "${latest}" "${latest}"
+  elif [[ -n "${latest}" ]]; then
+    printf '  Latest release : %s (up to date)\n\n' "${latest}"
+  else
+    printf '\n'
+  fi
   if [[ -n "${target}" && -f "${target}/CHANGELOG.md" ]]; then
     awk 'NR<=45 {print}' "${target}/CHANGELOG.md"
   else
@@ -1061,6 +1137,7 @@ cmd="${1:-help}"
 case "${cmd}" in
   help|-h|--help) usage; exit 0 ;;
   version|--version) printf 'san-wa %s\n' "${SAN_WA_VERSION}"; exit 0 ;;
+  check-update) cmd_check_update; exit 0 ;;
 esac
 
 require_root
@@ -1081,6 +1158,7 @@ case "${cmd}" in
   seed) cmd_seed "$@" ;;
   reset-password) cmd_reset_password "$@" ;;
   doctor) cmd_doctor ;;
+  check-update) cmd_check_update ;;
   whats-new) cmd_whats_new ;;
   mount-vhost) cmd_mount_vhost "$@" ;;
   unmount-vhost) cmd_unmount_vhost "$@" ;;

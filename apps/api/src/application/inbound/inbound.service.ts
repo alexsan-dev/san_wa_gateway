@@ -1,7 +1,6 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { ProviderRequestError, type WhatsAppProviderPort } from '../../domain/ports/whatsapp-provider.port.js';
-import { sha256Hex } from '../../infrastructure/crypto/secrets.js';
 import { schema, type DbClient } from '../../infrastructure/db/client.js';
 import type { QueueManager } from '../../infrastructure/queue/queues.js';
 import { publishLiveEvent } from '../../infrastructure/redis/client.js';
@@ -9,6 +8,7 @@ import { AppError } from '../../interfaces/http/errors/app-error.js';
 import type { PairingService } from '../pairing/pairing.service.js';
 import type { FsmOrchestratorService } from '../flows/fsm-orchestrator.service.js';
 import { findOriginalPoll } from './poll-lookup.js';
+import { applySessionStatusEvent } from './session-status-sync.js';
 
 export function isPrivateOrLoopbackIp(ip: string): boolean {
   const cleaned = ip.replace(/^::ffff:/, '').trim();
@@ -65,66 +65,22 @@ export class InboundService {
     }
 
     if (event.kind === 'session.status') {
-      const rawTs = params.headers['x-webhook-timestamp'];
-      const tsStr = Array.isArray(rawTs) ? rawTs[0] : rawTs;
-      if (tsStr) {
-        const tsNum = Number(tsStr);
-        const tsMs = tsNum < 10_000_000_000 ? tsNum * 1000 : tsNum;
-        if (!Number.isFinite(tsMs) || Math.abs(Date.now() - tsMs) > 300_000) {
-          throw new AppError('INVALID_WEBHOOK_SIGNATURE', 'Invalid or stale webhook timestamp rejected.');
+      return applySessionStatusEvent(
+        {
+          db: this.db,
+          redis: this.redis,
+          waProvider: this.waProvider,
+          queueManager: this.queueManager,
+          pairingService: this.pairingService,
+        },
+        session,
+        event,
+        {
+          headers: params.headers,
+          rawBody: params.rawBody,
+          requestId: params.requestId,
         }
-      }
-      const dedupeKey = `waha:status:${sha256Hex(params.rawBody)}`;
-      const claimed = await this.redis.set(dedupeKey, '1', 'EX', 300, 'NX');
-      if (claimed !== 'OK') {
-        return { received: true, deduplicated: true };
-      }
-
-      if (event.status === 'active') {
-        await this.pairingService.completePairingOnOpen(session.id, event.phoneE164, params.requestId);
-        await this.queueManager.resumeSessionQueue(session.id).catch(() => {});
-      } else if (event.status === 'timelock_463') {
-        await this.db.transaction(async (trx) => {
-          await trx
-            .update(schema.waSessions)
-            .set({
-              status: 'timelock_463',
-              timelockUntil: event.timelockUntil ?? new Date(Date.now() + 86_400_000),
-            })
-            .where(eq(schema.waSessions.id, session.id));
-          await trx.insert(schema.auditLogs).values({
-            actorType: 'system',
-            actorId: 'waha_webhook',
-            action: 'CIRCUIT_BREAKER_TIMELOCK_463',
-            targetType: 'wa_session',
-            targetId: session.id,
-            requestId: params.requestId,
-            meta: { source: 'session.status', errorCode: event.errorCode ?? '463' },
-          });
-        });
-        await this.queueManager.pauseSessionQueue(session.id).catch(() => {});
-        await publishLiveEvent(this.redis, {
-          type: 'session.status',
-          sessionId: session.id,
-          payload: {
-            status: 'timelock_463',
-            timelockUntil: (event.timelockUntil ?? new Date()).toISOString(),
-          },
-          timestamp: new Date().toISOString(),
-        });
-      } else {
-        await this.db
-          .update(schema.waSessions)
-          .set({ status: event.status, ...(event.phoneE164 ? { phoneE164: event.phoneE164 } : {}) })
-          .where(eq(schema.waSessions.id, session.id));
-        await publishLiveEvent(this.redis, {
-          type: 'session.status',
-          sessionId: session.id,
-          payload: { status: event.status, phoneE164: event.phoneE164 },
-          timestamp: new Date().toISOString(),
-        });
-      }
-      return { received: true, deduplicated: false };
+      );
     }
 
     if (event.kind === 'poll.vote') {

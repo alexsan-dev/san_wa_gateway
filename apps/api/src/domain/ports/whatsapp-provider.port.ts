@@ -114,6 +114,7 @@ export type WaInboundEvent =
       readonly phoneE164: string | null;
       readonly errorCode?: string;
       readonly timelockUntil?: Date | null;
+      readonly eventTimestampMs?: number | null;
       readonly occurredAt: Date;
     };
 

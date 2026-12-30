@@ -232,4 +232,46 @@ describe('WAHA GOWS webhook parser', () => {
       expect(parsed.kind, testCase.name).toBe('ignored');
     }
   });
+
+  it('extracts eventTimestampMs on session.status from body timestamp (ms/s) and header fallback', () => {
+    const msBody = JSON.stringify({
+      event: 'session.status',
+      session: 'default',
+      timestamp: 1798650000123,
+      payload: { status: 'WORKING', me: { id: '15550001234@c.us' } },
+    });
+    const parsedMs = parseWahaInboundWebhook(WEBHOOK_SECRET, signedHeaders(msBody), msBody);
+    expect(parsedMs.kind).toBe('session.status');
+    if (parsedMs.kind === 'session.status') {
+      expect(parsedMs.status).toBe('active');
+      expect(parsedMs.eventTimestampMs).toBe(1798650000123);
+    }
+
+    const secBody = JSON.stringify({
+      event: 'session.status',
+      session: 'default',
+      payload: { status: 'STARTING', timestamp: 1798650001 },
+    });
+    const parsedSec = parseWahaInboundWebhook(WEBHOOK_SECRET, signedHeaders(secBody), secBody);
+    expect(parsedSec.kind).toBe('session.status');
+    if (parsedSec.kind === 'session.status') {
+      expect(parsedSec.status).toBe('pairing');
+      expect(parsedSec.eventTimestampMs).toBe(1798650001000);
+    }
+
+    const hdrBody = JSON.stringify({
+      event: 'session.status',
+      session: 'default',
+      payload: { status: 'SCAN_QR_CODE' },
+    });
+    const parsedHdr = parseWahaInboundWebhook(
+      WEBHOOK_SECRET,
+      { ...signedHeaders(hdrBody), 'x-webhook-timestamp': '1798650002' },
+      hdrBody
+    );
+    expect(parsedHdr.kind).toBe('session.status');
+    if (parsedHdr.kind === 'session.status') {
+      expect(parsedHdr.eventTimestampMs).toBe(1798650002000);
+    }
+  });
 });

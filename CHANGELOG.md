@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-30
+
+### Fixed
+- **Session Status Ordering & Startup Reconciliation:** Added `eventTimestampMs` tracking on `session.status` webhooks, monotonic Redis timestamp guards, live WAHA status checks before downgrading `active` sessions to `pairing` or `disconnected`, and automatic startup reconciliation (immediate + 15s delayed retry, preserving explicit `paused` and `timelock_463` states).
+
+### Added
+- **Upgrade-Aware Installer Wizard (`install.sh`):** Detects existing server installations, compares installed CLI vs package and latest GitHub Releases versions (3s timeout, skipped in `--dry-run`, `--non-interactive`, or `--no-update-check`), offers a guided 1-step upgrade menu, and adds `--upgrade` to refresh host CLI, `systemd`, `cron`, `logrotate`, and hardened `sudoers` before running `san-wa update --tag v<target>`.
+- **CLI Update Checks & Self-Update (`infra/vps/san-wa`):** Added `san-wa check-update` (non-root safe), latest-release notices in `san-wa whats-new`, CLI version drift warnings in `san-wa doctor`, and automatic atomic `/usr/local/sbin/san-wa` refresh during root `san-wa update`.
+
 ## [0.3.1] - 2026-12-30
 
 ### Fixed

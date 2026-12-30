@@ -208,13 +208,16 @@ sudo san-wa logs api 150            # Tail logs (api | worker | dashboard | waha
 sudo san-wa restart api             # Reload env & recreate one container (or omit service for all)
 sudo san-wa backup                  # Compressed pg_dump -Fc + .sha256 checksum
 sudo san-wa restore <dump-file>     # Interactive safe DB restore + Drizzle migrate + restart
-sudo san-wa update                  # Auto-backup -> pull latest release -> migrate -> healthcheck (auto-rollback on fail)
+sudo san-wa update                  # Auto-backup -> pull latest release -> migrate -> healthcheck -> self-update CLI
+sudo san-wa check-update            # Check GitHub Releases for a newer version
 sudo san-wa rollback                # Revert to previous release (< 30 seconds)
 sudo san-wa reset-password --email admin@example.com --disable-2fa  # Break-glass recovery
 sudo san-wa whats-new               # Print installed version and release highlights
 sudo san-wa mount-vhost --vhost-user <user> --domain <fqdn> --app-dir <path>
 sudo san-wa unmount-vhost           # Cleanly detach vhost stack without deleting user files
 ```
+
+> **Upgrading from an older install?** Re-run `sudo npx @alexsan-dev/san-wa-gateway@latest` (interactive wizard detects your install & latest release) or `sudo npx @alexsan-dev/san-wa-gateway@latest --upgrade`.
 
 Full operations manual and crisis playbooks (`#01` to `#08`): [**docs/OPERATIONS.md**](./docs/OPERATIONS.md) and [**docs/RUNBOOKS.md**](./docs/RUNBOOKS.md).
 

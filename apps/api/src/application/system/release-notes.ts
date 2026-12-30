@@ -1,8 +1,16 @@
 import type { ReleaseNoteEntryDto } from '@san/contracts';
 
-export const GATEWAY_VERSION = '0.3.1';
+export const GATEWAY_VERSION = '0.3.2';
 
 export const RELEASE_NOTES: ReleaseNoteEntryDto[] = [
+  {
+    version: '0.3.2',
+    date: '2026-12-30',
+    highlights: [
+      'Guarded session.status webhooks against out-of-order downgrades using event timestamps and live provider checks, plus startup WAHA reconciliation (with a 15s delayed retry).',
+      'Added upgrade-aware installer wizard (--upgrade, --no-update-check, existing install & GitHub Releases detection), self-updating host CLI on root san-wa update, san-wa check-update, and CLI version drift warning in san-wa doctor.',
+    ],
+  },
   {
     version: '0.3.1',
     date: '2026-12-30',

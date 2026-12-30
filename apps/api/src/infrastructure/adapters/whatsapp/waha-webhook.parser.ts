@@ -80,6 +80,14 @@ function extractPollStanzaId(
   return null;
 }
 
+function parseTimestampMs(raw: unknown): number | null {
+  if (typeof raw !== 'number' && typeof raw !== 'string') return null;
+  if (typeof raw === 'string' && !raw.trim()) return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return num < 10_000_000_000 ? Math.floor(num * 1000) : Math.floor(num);
+}
+
 export function toE164(rawId?: string | null): string | null {
   const digits = rawId?.split('@')[0]?.replace(/\D/g, '');
   return digits ? `+${digits}` : null;
@@ -112,6 +120,13 @@ export function parseWahaInboundWebhook(
   const payload = envelope.payload;
 
   if (envelope.event === 'session.status') {
+    const rawRoot = asRecord(parsedJson);
+    const rawTsHdr = headers['x-webhook-timestamp'];
+    const tsHdr = Array.isArray(rawTsHdr) ? rawTsHdr[0] : rawTsHdr;
+    const eventTimestampMs =
+      parseTimestampMs(rawRoot?.timestamp) ??
+      parseTimestampMs(payload.timestamp) ??
+      parseTimestampMs(tsHdr);
     const meObj = (payload.me as { id?: string | null } | null | undefined) ?? envelope.me ?? undefined;
     const status = mapWahaStatus(payload.status, String(payload.error ?? ''));
     return {
@@ -121,6 +136,7 @@ export function parseWahaInboundWebhook(
       phoneE164: toE164(meObj?.id),
       errorCode: status === 'timelock_463' ? '463' : undefined,
       timelockUntil: status === 'timelock_463' ? new Date(Date.now() + 86_400_000) : null,
+      eventTimestampMs,
       occurredAt: new Date(),
     };
   }

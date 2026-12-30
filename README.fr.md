@@ -207,13 +207,16 @@ sudo san-wa logs api 150            # Journaux (api | worker | dashboard | waha 
 sudo san-wa restart api             # Recharge l'environnement et recrée un conteneur (ou tous)
 sudo san-wa backup                  # pg_dump -Fc compressé + somme .sha256
 sudo san-wa restore <dump-file>     # Restauration sûre + migrations Drizzle + redémarrage
-sudo san-wa update                  # Sauvegarde auto -> dernière release -> migration -> healthcheck (retour arrière auto)
+sudo san-wa update                  # Sauvegarde auto -> dernière release -> migration -> healthcheck -> CLI auto-mise à jour
+sudo san-wa check-update            # Vérifie les nouvelles versions sur GitHub Releases
 sudo san-wa rollback                # Retour à la release précédente (< 30 secondes)
 sudo san-wa reset-password --email admin@example.com --disable-2fa  # Récupération d'urgence
 sudo san-wa whats-new               # Version installée et nouveautés
 sudo san-wa mount-vhost --vhost-user <user> --domain <fqdn> --app-dir <path>
 sudo san-wa unmount-vhost           # Détache proprement le vhost sans supprimer les fichiers
 ```
+
+> **Mettre à jour une installation existante ?** Relancez `sudo npx @alexsan-dev/san-wa-gateway@latest` (l'assistant détecte votre installation et la dernière release) ou `sudo npx @alexsan-dev/san-wa-gateway@latest --upgrade`.
 
 Manuel d'exploitation et procédures de crise (`#01` à `#08`) : [**docs/OPERATIONS.md**](./docs/OPERATIONS.md) et [**docs/RUNBOOKS.md**](./docs/RUNBOOKS.md) (en anglais).
 

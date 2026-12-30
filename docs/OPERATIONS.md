@@ -9,7 +9,8 @@
 | Command | Summary | Destructive? |
 | :--- | :--- | :--- |
 | `sudo san-wa status` | Prints active config, releases, Docker containers, and `/health` status | No |
-| `sudo san-wa doctor` | Audits permissions (`600`/`640`/`750`), disk usage, PostgreSQL `SELECT 1`, Redis `noeviction`, and `/health` | No |
+| `sudo san-wa doctor` | Audits permissions (`600`/`640`/`750`), CLI version drift, disk usage, PostgreSQL `SELECT 1`, Redis `noeviction`, and `/health` | No |
+| `san-wa check-update` | Checks GitHub Releases for a newer version (honors `SAN_WA_NO_UPDATE_CHECK=1`) | No |
 | `sudo san-wa logs [service] [lines]` | Tails logs from `api`, `worker`, `dashboard`, `waha`, `postgres`, `redis`, or `proxy` | No |
 | `sudo san-wa restart [service]` | Recreates one container or the entire stack while reloading `<APP_DIR>/shared/.env` | Brief restart |
 | `sudo san-wa up [release] [--build-local]` | Pulls/builds containers, migrates PostgreSQL, starts stack, verifies `/health`, flips `current` | Rolling update |
@@ -21,7 +22,7 @@
 | `sudo san-wa restore <dump> [--yes]` | Verifies checksum, restores database dump, runs Drizzle migrations, and restarts stack | Overwrites DB |
 | `sudo san-wa seed [release]` | Idempotently creates the initial admin user if no admin exists yet | No |
 | `sudo san-wa reset-password [--email E] [--password-stdin] [--disable-2fa]` | Break-glass password reset and optional 2FA recovery via prompt or stdin (CLI `--password` disabled) | Resets credentials |
-| `sudo san-wa whats-new` | Prints active release, GHCR tag, and recent `CHANGELOG.md` notes | No |
+| `sudo san-wa whats-new` | Prints CLI version, active release, GHCR tag, update notice, and recent `CHANGELOG.md` notes | No |
 | `sudo san-wa mount-vhost [--vhost-user U] [--domain D] [--app-dir P]` | Mounts gateway directory layout into a target vhost directory and updates `/etc/san-wa/san-wa.conf` | Safe |
 | `sudo san-wa unmount-vhost [--yes]` | Stops containers and removes `current` symlink without deleting user files or databases | Stops traffic |
 | `sudo san-wa uninstall [--purge-data] [--yes]` | Removes `systemd`, `cron`, `sudoers`, `/etc/san-wa`, CLI binary (adds volumes/secrets wipe only with `--purge-data`) | Removes service |
@@ -35,7 +36,24 @@ To prevent privilege escalation from a CI/CD or deploy user (`<deploy-user>`) to
 - `/etc/sudoers.d/san-wa` grants `<deploy-user>` only explicit read/lifecycle subcommands and `update --tag <tag>` for pulling verified GHCR images (no arbitrary `up *` or `rollback *` wildcards).
 - `--build-local` is **blocked when invoked via non-root `sudo`**; run local source builds directly as `root` (`sudo ./install.sh --build-local` or root shell `san-wa update --build-local`).
 
-### Upgrading Production (`sudo san-wa update`)
+### Upgrading Production (`sudo san-wa update` or `install.sh --upgrade`)
+
+To upgrade an existing installation and refresh host rules (`san-wa` CLI, `systemd`, `cron`, `logrotate`, `sudoers`) in one step, re-run the interactive wizard or pass `--upgrade`:
+
+```bash
+# [Run on VPS as root / sudo]
+sudo npx @alexsan-dev/san-wa-gateway@latest --upgrade
+# Or interactively (detects existing install & latest GitHub Release):
+sudo npx @alexsan-dev/san-wa-gateway@latest
+```
+
+To check if a newer release is available without modifying anything:
+
+```bash
+san-wa check-update
+```
+
+When run directly as `root`, `sudo san-wa update` also refreshes `/usr/local/sbin/san-wa` (and `/etc/logrotate.d/san-wa-backup`) atomically after the healthcheck passes.
 
 ### Using Prebuilt Multi-Arch GHCR Images (Default)
 

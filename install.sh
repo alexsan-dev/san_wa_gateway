@@ -29,8 +29,23 @@ SKIP_START=0
 RESET_ENV=0
 NON_INTERACTIVE=0
 DRY_RUN=0
+UPGRADE_MODE=0
+NO_UPDATE_CHECK=0
 KEEP_RELEASES="5"
 BACKUP_RETENTION_DAYS="7"
+
+WIZARD_VERSION="$(sed -nE 's/^SAN_WA_VERSION="([^"]+)"/\1/p' "${ASSETS_DIR}/san-wa" 2>/dev/null | head -n 1 || true)"
+[[ -n "${WIZARD_VERSION}" ]] || WIZARD_VERSION="0.0.0"
+
+EXISTING_CONF=""
+EXISTING_APP_DIR=""
+EXISTING_DOMAIN=""
+EXISTING_DEPLOY_USER=""
+EXISTING_BUILD_MODE=""
+EXISTING_CLI_VERSION=""
+EXISTING_IMAGE_TAG=""
+LATEST_VERSION=""
+TARGET_VERSION="${WIZARD_VERSION}"
 
 GENERATED_ADMIN_PASSWORD=""
 TLS_STATUS="skipped (existing reverse proxy)"
@@ -77,6 +92,8 @@ Options:
   --reset-env                Backup existing shared/.env and write a fresh configuration
   --skip-start               Install host config, wrapper, and secrets without starting containers
   --non-interactive          Fail instead of prompting if required options are missing
+  --upgrade                  Upgrade an existing installation (refreshes CLI/host rules & pulls target release)
+  --no-update-check          Skip checking GitHub Releases for a newer version
   --dry-run                  Validate inputs and print generated config/plan without modifying system
   -h, --help                 Show this help message
 EOF
@@ -102,6 +119,8 @@ while [[ $# -gt 0 ]]; do
     --reset-env) RESET_ENV=1; shift ;;
     --skip-start) SKIP_START=1; shift ;;
     --non-interactive) NON_INTERACTIVE=1; shift ;;
+    --upgrade) UPGRADE_MODE=1; shift ;;
+    --no-update-check) NO_UPDATE_CHECK=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "Unknown option: $1" ;;
@@ -119,11 +138,198 @@ prompt_default() {
   fi
 }
 
-if [[ "${NON_INTERACTIVE}" -eq 0 && -t 0 && -z "${DOMAIN}" ]]; then
+version_gt() {
+  local a="${1#v}" b="${2#v}"
+  a="${a%%-*}"; b="${b%%-*}"
+  [[ "${a}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "${b}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  local a1 a2 a3 b1 b2 b3
+  IFS='.' read -r a1 a2 a3 <<< "${a}"
+  IFS='.' read -r b1 b2 b3 <<< "${b}"
+  (( a1 != b1 )) && { (( a1 > b1 )); return; }
+  (( a2 != b2 )) && { (( a2 > b2 )); return; }
+  (( a3 > b3 ))
+}
+
+read_existing_conf() {
+  local cfg="" raw_line key val
+  if [[ -r /etc/san-wa/san-wa.conf ]]; then
+    cfg="/etc/san-wa/san-wa.conf"
+  elif [[ -r /etc/san-wa/gateway.conf ]]; then
+    cfg="/etc/san-wa/gateway.conf"
+  fi
+  [[ -n "${cfg}" ]] || return 0
+  EXISTING_CONF="${cfg}"
+  while IFS= read -r raw_line || [[ -n "${raw_line}" ]]; do
+    [[ "${raw_line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+    if [[ "${raw_line}" =~ ^([A-Z0-9_]+)=(.*)$ ]]; then
+      key="${BASH_REMATCH[1]}"
+      val="${BASH_REMATCH[2]}"
+      val="${val#\"}"
+      val="${val%\"}"
+      case "${key}" in
+        SAN_WA_APP_DIR) EXISTING_APP_DIR="${val}" ;;
+        SAN_WA_DOMAIN) EXISTING_DOMAIN="${val}" ;;
+        SAN_WA_DEPLOY_USER) EXISTING_DEPLOY_USER="${val}" ;;
+        SAN_WA_BUILD_MODE) EXISTING_BUILD_MODE="${val}" ;;
+      esac
+    fi
+  done < "${cfg}"
+  if [[ -x /usr/local/sbin/san-wa ]]; then
+    EXISTING_CLI_VERSION="$(sed -nE 's/^SAN_WA_VERSION="([^"]+)"/\1/p' /usr/local/sbin/san-wa 2>/dev/null | head -n 1 || true)"
+  fi
+  if [[ -n "${EXISTING_APP_DIR}" && -r "${EXISTING_APP_DIR}/shared/.env" ]]; then
+    EXISTING_IMAGE_TAG="$(grep -E '^IMAGE_TAG=' "${EXISTING_APP_DIR}/shared/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//' || true)"
+  fi
+}
+
+fetch_latest_release_version() {
+  if [[ "${DRY_RUN}" -eq 1 || "${NON_INTERACTIVE}" -eq 1 || "${NO_UPDATE_CHECK}" -eq 1 || "${SAN_WA_NO_UPDATE_CHECK:-0}" == "1" ]]; then
+    return 0
+  fi
+  command -v curl >/dev/null 2>&1 || return 0
+  local resp tag
+  resp="$(curl -fsSL --max-time 3 -H 'Accept: application/vnd.github+json' \
+    'https://api.github.com/repos/alexsan-dev/san_wa_gateway/releases/latest' 2>/dev/null || true)"
+  tag="$(printf '%s' "${resp}" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+  tag="${tag#v}"
+  if [[ "${tag}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    LATEST_VERSION="${tag}"
+    if version_gt "${LATEST_VERSION}" "${TARGET_VERSION}"; then
+      TARGET_VERSION="${LATEST_VERSION}"
+    fi
+  fi
+}
+
+install_host_assets() {
+  local deploy_user="$1"
+  install -o root -g root -m 0750 "${ASSETS_DIR}/san-wa" /usr/local/sbin/san-wa
+  ln -sfn /usr/local/sbin/san-wa /usr/local/sbin/san-wa-deploy
+  install -o root -g root -m 0644 "${ASSETS_DIR}/san-wa.service" /etc/systemd/system/san-wa.service
+  install -o root -g root -m 0644 "${ASSETS_DIR}/san-wa-backup.cron" /etc/cron.d/san-wa-backup
+  if [[ -f "${ASSETS_DIR}/san-wa-backup.logrotate" ]]; then
+    install -o root -g root -m 0644 "${ASSETS_DIR}/san-wa-backup.logrotate" /etc/logrotate.d/san-wa-backup
+  fi
+  touch /var/log/san-wa-backup.log && chmod 600 /var/log/san-wa-backup.log
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload
+    systemctl enable san-wa.service >/dev/null
+  fi
+
+  local sudoers_tmp
+  sudoers_tmp="$(mktemp "${TMPDIR:-/tmp}/san-wa-sudoers.XXXXXX")"
+  cat > "${sudoers_tmp}" <<EOF
+Defaults:${deploy_user} !requiretty
+${deploy_user} ALL=(root) NOPASSWD: /usr/local/sbin/san-wa app-dir, /usr/local/sbin/san-wa current-release, /usr/local/sbin/san-wa status, /usr/local/sbin/san-wa doctor, /usr/local/sbin/san-wa check-update, /usr/local/sbin/san-wa whats-new, /usr/local/sbin/san-wa down, /usr/local/sbin/san-wa stop, /usr/local/sbin/san-wa boot, /usr/local/sbin/san-wa backup, /usr/local/sbin/san-wa seed, /usr/local/sbin/san-wa restart, /usr/local/sbin/san-wa restart api, /usr/local/sbin/san-wa restart worker, /usr/local/sbin/san-wa restart dashboard, /usr/local/sbin/san-wa restart waha, /usr/local/sbin/san-wa restart postgres, /usr/local/sbin/san-wa restart redis, /usr/local/sbin/san-wa restart proxy, /usr/local/sbin/san-wa rollback, /usr/local/sbin/san-wa update --tag *, /usr/local/sbin/san-wa logs, /usr/local/sbin/san-wa logs api *, /usr/local/sbin/san-wa logs worker *, /usr/local/sbin/san-wa logs dashboard *, /usr/local/sbin/san-wa logs waha *, /usr/local/sbin/san-wa logs postgres *, /usr/local/sbin/san-wa logs redis *, /usr/local/sbin/san-wa logs proxy *, /usr/local/sbin/san-wa-deploy app-dir, /usr/local/sbin/san-wa-deploy current-release, /usr/local/sbin/san-wa-deploy status, /usr/local/sbin/san-wa-deploy doctor, /usr/local/sbin/san-wa-deploy check-update, /usr/local/sbin/san-wa-deploy whats-new, /usr/local/sbin/san-wa-deploy down, /usr/local/sbin/san-wa-deploy stop, /usr/local/sbin/san-wa-deploy boot, /usr/local/sbin/san-wa-deploy backup, /usr/local/sbin/san-wa-deploy seed, /usr/local/sbin/san-wa-deploy restart, /usr/local/sbin/san-wa-deploy rollback, /usr/local/sbin/san-wa-deploy update --tag *
+EOF
+  visudo -cf "${sudoers_tmp}" >/dev/null || { rm -f "${sudoers_tmp}"; die "Generated sudoers file failed syntax validation."; }
+  install -o root -g root -m 0440 "${sudoers_tmp}" /etc/sudoers.d/san-wa
+  rm -f "${sudoers_tmp}"
+}
+
+run_upgrade_flow() {
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    echo "[install] DRY RUN - upgrade plan (no system files modified)."
+    echo "  Installer Version : v${WIZARD_VERSION}"
+    echo "  Target Tag        : v${TARGET_VERSION}"
+    echo "  Existing Config   : ${EXISTING_CONF:-<none detected>}"
+    echo "  Existing APP_DIR  : ${EXISTING_APP_DIR:-<none detected>}"
+    echo "  Existing CLI      : ${EXISTING_CLI_VERSION:+v${EXISTING_CLI_VERSION}}${EXISTING_CLI_VERSION:-<unknown>}"
+    exit 0
+  fi
+  if [[ "${EUID}" -ne 0 ]]; then
+    san_die_with_doc ERR_ROOT_REQUIRED err-root-required "Re-run with sudo (sudo ./install.sh --upgrade or sudo npx @alexsan-dev/san-wa-gateway --upgrade)." "Upgrading an existing installation must run as root."
+  fi
+  [[ -n "${EXISTING_CONF}" && -n "${EXISTING_APP_DIR}" && -f "${EXISTING_APP_DIR}/shared/.env" ]] \
+    || die "No existing installation found (${EXISTING_CONF:-/etc/san-wa/san-wa.conf} / shared/.env missing). Run without --upgrade to perform a fresh install."
+  local target_user="${EXISTING_DEPLOY_USER:-${DEPLOY_USER}}"
+  [[ "${target_user}" =~ ^[a-z_][a-z0-9_-]*$ && "${target_user}" != "root" ]] || die "Invalid deploy user in ${EXISTING_CONF}: ${target_user}"
+
+  log "Refreshing host CLI, systemd, cron, logrotate, and hardened sudoers (v${WIZARD_VERSION})..."
+  install_host_assets "${target_user}"
+
+  chown root:root "${EXISTING_APP_DIR}"
+  chmod 0750 "${EXISTING_APP_DIR}"
+  [[ -d "${EXISTING_APP_DIR}/releases" ]] && { chown root:root "${EXISTING_APP_DIR}/releases"; chmod 0750 "${EXISTING_APP_DIR}/releases"; }
+  [[ -d "${EXISTING_APP_DIR}/shared" ]] && { chown root:root "${EXISTING_APP_DIR}/shared"; chmod 0700 "${EXISTING_APP_DIR}/shared"; }
+  chown root:root "${EXISTING_APP_DIR}/shared/.env" && chmod 600 "${EXISTING_APP_DIR}/shared/.env"
+  [[ -d "${EXISTING_APP_DIR}/backups" ]] && { chown root:root "${EXISTING_APP_DIR}/backups"; chmod 0700 "${EXISTING_APP_DIR}/backups"; }
+  [[ -d "${EXISTING_APP_DIR}/repo" ]] && { chown -R root:root "${EXISTING_APP_DIR}/repo"; chmod 0750 "${EXISTING_APP_DIR}/repo"; }
+
+  local update_args=(update --tag "v${TARGET_VERSION}")
+  [[ "${BUILD_MODE}" == "local" ]] && update_args+=(--build-local)
+  log "Upgrading SAN WhatsApp Gateway to v${TARGET_VERSION}..."
+  /usr/local/sbin/san-wa "${update_args[@]}"
+  /usr/local/sbin/san-wa doctor
+  echo ""
   echo "=============================================================="
-  echo "  SAN WhatsApp Gateway - Production Server Installer"
+  echo "  SAN WhatsApp Gateway upgraded to v${TARGET_VERSION}!"
+  echo "=============================================================="
+  echo "  Domain         : https://${EXISTING_DOMAIN:-<configured>}"
+  echo "  Install Dir    : ${EXISTING_APP_DIR}"
+  echo "  CLI Version    : v${WIZARD_VERSION}"
+  echo "  Check Updates  : sudo san-wa check-update"
+  exit 0
+}
+
+read_existing_conf
+fetch_latest_release_version
+
+if [[ "${UPGRADE_MODE}" -eq 1 ]]; then
+  run_upgrade_flow
+fi
+
+if [[ "${NON_INTERACTIVE}" -eq 0 && -t 0 && -z "${DOMAIN}" && "${DRY_RUN}" -eq 0 ]]; then
+  echo "=============================================================="
+  echo "  SAN WhatsApp Gateway v${WIZARD_VERSION} - Production Server Installer"
   echo "=============================================================="
   echo ""
+  if [[ -n "${EXISTING_APP_DIR}" && -f "${EXISTING_APP_DIR}/shared/.env" ]]; then
+    local_update_available=0
+    if [[ -n "${EXISTING_CLI_VERSION}" ]] && version_gt "${TARGET_VERSION}" "${EXISTING_CLI_VERSION}"; then
+      local_update_available=1
+    elif [[ -z "${EXISTING_CLI_VERSION}" ]]; then
+      local_update_available=1
+    fi
+    echo "Existing installation detected:"
+    echo "  Domain         : ${EXISTING_DOMAIN:-<unset>}"
+    echo "  Install Dir    : ${EXISTING_APP_DIR}"
+    echo "  Installed CLI  : ${EXISTING_CLI_VERSION:+v${EXISTING_CLI_VERSION}}${EXISTING_CLI_VERSION:-<unknown>}"
+    echo "  Image Tag      : ${EXISTING_IMAGE_TAG:-latest}"
+    echo "  Installer Pkg  : v${WIZARD_VERSION}"
+    [[ -n "${LATEST_VERSION}" ]] && echo "  Latest Release : v${LATEST_VERSION}"
+    if (( local_update_available == 1 )); then
+      echo "  Status         : New version available (v${TARGET_VERSION})"
+    else
+      echo "  Status         : Already up to date (v${WIZARD_VERSION})"
+    fi
+    echo ""
+    echo "Choose an action:"
+    echo "  1) Upgrade / sync installation to v${TARGET_VERSION} (preserves .env, DB & WhatsApp sessions)"
+    echo "  2) Reconfigure installation (full guided wizard)"
+    echo "  3) Exit without changes"
+    default_action="3"
+    (( local_update_available == 1 )) && default_action="1"
+    wizard_choice=""
+    prompt_default "Selection" "${default_action}" wizard_choice
+    case "${wizard_choice}" in
+      1) run_upgrade_flow ;;
+      2)
+        DOMAIN="${EXISTING_DOMAIN}"
+        APP_DIR="${EXISTING_APP_DIR}"
+        [[ -n "${EXISTING_DEPLOY_USER}" ]] && DEPLOY_USER="${EXISTING_DEPLOY_USER}"
+        [[ -n "${EXISTING_BUILD_MODE}" ]] && BUILD_MODE="${EXISTING_BUILD_MODE}"
+        ;;
+      *)
+        log "No changes made."
+        exit 0
+        ;;
+    esac
+  fi
+  if [[ -n "${LATEST_VERSION}" ]] && version_gt "${LATEST_VERSION}" "${WIZARD_VERSION}"; then
+    warn "A newer installer release is available: v${LATEST_VERSION} (running v${WIZARD_VERSION})."
+    warn "Recommended: sudo npx @alexsan-dev/san-wa-gateway@latest"
+    echo ""
+  fi
   while [[ -z "${DOMAIN}" ]]; do
     prompt_default "Public domain name (e.g. wa.example.com)" "" DOMAIN
   done
@@ -487,27 +693,7 @@ install -o root -g root -m 0640 "${conf_tmp}" /etc/san-wa/san-wa.conf
 ln -sfn /etc/san-wa/san-wa.conf /etc/san-wa/gateway.conf
 rm -f "${conf_tmp}"
 
-install -o root -g root -m 0750 "${ASSETS_DIR}/san-wa" /usr/local/sbin/san-wa
-ln -sfn /usr/local/sbin/san-wa /usr/local/sbin/san-wa-deploy
-install -o root -g root -m 0644 "${ASSETS_DIR}/san-wa.service" /etc/systemd/system/san-wa.service
-install -o root -g root -m 0644 "${ASSETS_DIR}/san-wa-backup.cron" /etc/cron.d/san-wa-backup
-if [[ -f "${ASSETS_DIR}/san-wa-backup.logrotate" ]]; then
-  install -o root -g root -m 0644 "${ASSETS_DIR}/san-wa-backup.logrotate" /etc/logrotate.d/san-wa-backup
-fi
-touch /var/log/san-wa-backup.log && chmod 600 /var/log/san-wa-backup.log
-if command -v systemctl >/dev/null 2>&1; then
-  systemctl daemon-reload
-  systemctl enable san-wa.service >/dev/null
-fi
-
-sudoers_tmp="$(mktemp "${TMPDIR:-/tmp}/san-wa-sudoers.XXXXXX")"
-cat > "${sudoers_tmp}" <<EOF
-Defaults:${DEPLOY_USER} !requiretty
-${DEPLOY_USER} ALL=(root) NOPASSWD: /usr/local/sbin/san-wa app-dir, /usr/local/sbin/san-wa current-release, /usr/local/sbin/san-wa status, /usr/local/sbin/san-wa doctor, /usr/local/sbin/san-wa whats-new, /usr/local/sbin/san-wa down, /usr/local/sbin/san-wa stop, /usr/local/sbin/san-wa boot, /usr/local/sbin/san-wa backup, /usr/local/sbin/san-wa seed, /usr/local/sbin/san-wa restart, /usr/local/sbin/san-wa restart api, /usr/local/sbin/san-wa restart worker, /usr/local/sbin/san-wa restart dashboard, /usr/local/sbin/san-wa restart waha, /usr/local/sbin/san-wa restart postgres, /usr/local/sbin/san-wa restart redis, /usr/local/sbin/san-wa restart proxy, /usr/local/sbin/san-wa rollback, /usr/local/sbin/san-wa update --tag *, /usr/local/sbin/san-wa logs, /usr/local/sbin/san-wa logs api *, /usr/local/sbin/san-wa logs worker *, /usr/local/sbin/san-wa logs dashboard *, /usr/local/sbin/san-wa logs waha *, /usr/local/sbin/san-wa logs postgres *, /usr/local/sbin/san-wa logs redis *, /usr/local/sbin/san-wa logs proxy *, /usr/local/sbin/san-wa-deploy app-dir, /usr/local/sbin/san-wa-deploy current-release, /usr/local/sbin/san-wa-deploy status, /usr/local/sbin/san-wa-deploy doctor, /usr/local/sbin/san-wa-deploy whats-new, /usr/local/sbin/san-wa-deploy down, /usr/local/sbin/san-wa-deploy stop, /usr/local/sbin/san-wa-deploy boot, /usr/local/sbin/san-wa-deploy backup, /usr/local/sbin/san-wa-deploy seed, /usr/local/sbin/san-wa-deploy restart, /usr/local/sbin/san-wa-deploy rollback, /usr/local/sbin/san-wa-deploy update --tag *
-EOF
-visudo -cf "${sudoers_tmp}" >/dev/null || { rm -f "${sudoers_tmp}"; die "Generated sudoers file failed syntax validation."; }
-install -o root -g root -m 0440 "${sudoers_tmp}" /etc/sudoers.d/san-wa
-rm -f "${sudoers_tmp}"
+install_host_assets "${DEPLOY_USER}"
 
 if [[ "${PROXY_MODE}" == "standalone" ]]; then
   command -v nginx >/dev/null 2>&1 || install_packages nginx
@@ -615,5 +801,5 @@ if [[ "${PROXY_MODE}" == "existing" ]]; then
 fi
 echo ""
 echo "  Day-2 Operations:"
-echo "    sudo san-wa status | doctor | logs api 200 | update | backup | whats-new"
+echo "    sudo san-wa status | doctor | check-update | logs api 200 | update | backup | whats-new"
 echo "    sudo san-wa reset-password --disable-2fa   (break-glass recovery)"

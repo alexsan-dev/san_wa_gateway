@@ -4,6 +4,8 @@ import type { AddressInfo } from 'node:net';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { FsmOrchestratorService } from '../application/flows/fsm-orchestrator.service.js';
+import { reconcileSessionsWithProvider } from '../application/inbound/session-status-sync.js';
+import { PairingService } from '../application/pairing/pairing.service.js';
 import { createWhatsAppProvider } from '../infrastructure/adapters/whatsapp/driver.factory.js';
 import { computeHmac, verifyHmacSha256 } from '../infrastructure/crypto/secrets.js';
 import { schema } from '../infrastructure/db/client.js';
@@ -587,5 +589,150 @@ describe('Inbound Webhook, Dedup, Poll getMessage Store, FSM Optimistic Lock & D
       .from(schema.outboxEvents);
     expect(msgsAfterNoise.length).toBe(msgsBeforeNoise.length);
     expect(outboxAfterNoise.length).toBe(outboxBeforeNoise.length);
+  });
+
+  it('guards session.status against out-of-order downgrades and reconciles sessions with WAHA', async () => {
+    const sessRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/sessions',
+      headers: { cookie: ctx.adminCookie },
+      payload: { label: 'Status Ordering Session' },
+    });
+    const session = sessRes.json().data as { id: string; providerSessionName: string };
+    const nowMs = Date.now();
+
+    // 1. WORKING (timestamp T2) moves session to active
+    ctx.waha.setSessionState(session.providerSessionName, {
+      status: 'WORKING',
+      phoneE164: '+15550009999',
+    });
+    const workingBody = signWahaBody(ctx.env.WAHA_WEBHOOK_SECRET, {
+      event: 'session.status',
+      session: session.providerSessionName,
+      timestamp: nowMs,
+      payload: { status: 'WORKING', me: { id: '15550009999@c.us' } },
+    });
+    const wRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/internal/webhooks/waha',
+      headers: { 'content-type': 'application/json', 'x-webhook-hmac': workingBody.signature },
+      payload: workingBody.rawBody,
+    });
+    expect(wRes.statusCode).toBe(200);
+    expect(wRes.json().data).toEqual({ received: true, deduplicated: false });
+
+    // 2. Out-of-order STARTING (timestamp T1 < T2) is ignored; DB stays active
+    const staleStartingBody = signWahaBody(ctx.env.WAHA_WEBHOOK_SECRET, {
+      event: 'session.status',
+      session: session.providerSessionName,
+      timestamp: nowMs - 5000,
+      payload: { status: 'STARTING' },
+    });
+    const sRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/internal/webhooks/waha',
+      headers: { 'content-type': 'application/json', 'x-webhook-hmac': staleStartingBody.signature },
+      payload: staleStartingBody.rawBody,
+    });
+    expect(sRes.statusCode).toBe(200);
+    expect(sRes.json().data).toEqual({ received: true, deduplicated: true });
+
+    let [dbSess] = await ctx.db
+      .select()
+      .from(schema.waSessions)
+      .where(eq(schema.waSessions.id, session.id));
+    expect(dbSess?.status).toBe('active');
+
+    // 3. Untimestamped STARTING while WAHA live status is WORKING is ignored; DB stays active
+    const untimestampedStarting = signWahaBody(ctx.env.WAHA_WEBHOOK_SECRET, {
+      event: 'session.status',
+      session: session.providerSessionName,
+      payload: { status: 'STARTING' },
+    });
+    const uRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/internal/webhooks/waha',
+      headers: {
+        'content-type': 'application/json',
+        'x-webhook-hmac': untimestampedStarting.signature,
+      },
+      payload: untimestampedStarting.rawBody,
+    });
+    expect(uRes.statusCode).toBe(200);
+    expect(uRes.json().data).toEqual({ received: true, deduplicated: true });
+
+    [dbSess] = await ctx.db
+      .select()
+      .from(schema.waSessions)
+      .where(eq(schema.waSessions.id, session.id));
+    expect(dbSess?.status).toBe('active');
+
+    // 4. Genuine SCAN_QR_CODE when WAHA live status agrees updates DB to pairing
+    ctx.waha.setSessionState(session.providerSessionName, { status: 'SCAN_QR_CODE' });
+    const genuinePairing = signWahaBody(ctx.env.WAHA_WEBHOOK_SECRET, {
+      event: 'session.status',
+      session: session.providerSessionName,
+      timestamp: nowMs + 5000,
+      payload: { status: 'SCAN_QR_CODE' },
+    });
+    const gRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/internal/webhooks/waha',
+      headers: { 'content-type': 'application/json', 'x-webhook-hmac': genuinePairing.signature },
+      payload: genuinePairing.rawBody,
+    });
+    expect(gRes.statusCode).toBe(200);
+    expect(gRes.json().data).toEqual({ received: true, deduplicated: false });
+
+    [dbSess] = await ctx.db
+      .select()
+      .from(schema.waSessions)
+      .where(eq(schema.waSessions.id, session.id));
+    expect(dbSess?.status).toBe('pairing');
+
+    // 5. Reconcile restores pairing -> active when WAHA reports WORKING, leaving paused untouched
+    const pausedSessRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/sessions',
+      headers: { cookie: ctx.adminCookie },
+      payload: { label: 'Paused Session' },
+    });
+    const pausedSess = pausedSessRes.json().data as { id: string; providerSessionName: string };
+    await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/v1/sessions/${pausedSess.id}`,
+      headers: { cookie: ctx.adminCookie },
+      payload: { status: 'paused' },
+    });
+    ctx.waha.setSessionState(session.providerSessionName, {
+      status: 'WORKING',
+      phoneE164: '+15550009999',
+    });
+    ctx.waha.setSessionState(pausedSess.providerSessionName, {
+      status: 'WORKING',
+      phoneE164: '+15550008888',
+    });
+
+    const waProvider = createWhatsAppProvider('waha_gows', ctx.env);
+    const pairingService = new PairingService(ctx.db, ctx.redis, ctx.env, waProvider);
+    const result = await reconcileSessionsWithProvider({
+      db: ctx.db,
+      redis: ctx.redis,
+      waProvider,
+      queueManager: ctx.queueManager,
+      pairingService,
+    });
+    expect(result.reconciled).toBeGreaterThanOrEqual(1);
+
+    [dbSess] = await ctx.db
+      .select()
+      .from(schema.waSessions)
+      .where(eq(schema.waSessions.id, session.id));
+    const [dbPaused] = await ctx.db
+      .select()
+      .from(schema.waSessions)
+      .where(eq(schema.waSessions.id, pausedSess.id));
+    expect(dbSess?.status).toBe('active');
+    expect(dbPaused?.status).toBe('paused');
   });
 });

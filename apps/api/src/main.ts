@@ -1,5 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { reconcileSessionsWithProvider } from './application/inbound/session-status-sync.js';
+import { PairingService } from './application/pairing/pairing.service.js';
 import { createWhatsAppProvider } from './infrastructure/adapters/whatsapp/driver.factory.js';
 import { diagnoseStartupError, failWithDiagnostic } from './infrastructure/config/diagnostic.js';
 import { loadEnv } from './infrastructure/config/env.js';
@@ -19,10 +21,16 @@ export async function startApiServer(): Promise<void> {
 
   const queueManager = new QueueManager(env.REDIS_URL);
   const waProvider = createWhatsAppProvider(env.WA_DRIVER, env);
+  const pairingService = new PairingService(db, redis, env, waProvider);
 
   const app = await buildApp({ env, db, redis, waProvider, queueManager });
+  let reconcileTimer: NodeJS.Timeout | null = null;
 
   const shutdown = async () => {
+    if (reconcileTimer) {
+      clearTimeout(reconcileTimer);
+      reconcileTimer = null;
+    }
     await app.close();
     await queueManager.closeAll();
     await redis.quit();
@@ -34,6 +42,14 @@ export async function startApiServer(): Promise<void> {
   process.once('SIGTERM', () => void shutdown());
 
   await app.listen({ port: env.API_PORT, host: env.API_HOST });
+
+  const runReconcile = () =>
+    reconcileSessionsWithProvider({ db, redis, waProvider, queueManager, pairingService }).catch(() => {});
+  void runReconcile();
+  reconcileTimer = setTimeout(() => {
+    void runReconcile();
+  }, 15_000);
+  reconcileTimer.unref();
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
