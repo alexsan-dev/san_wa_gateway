@@ -15,6 +15,7 @@ PROXY_PORT="3000"
 KEEP_RELEASES="5"
 BACKUP_RETENTION_DAYS="7"
 SKIP_NGINX=0
+ENABLE_LANDING_PAGE="false"
 TLS_EMAIL=""
 INSTALL_DOCKER=0
 DRY_RUN=0
@@ -53,6 +54,8 @@ Options:
   --keep-releases <n>        Releases retained on disk (default: 5)
   --backup-retention <days>  PostgreSQL backup retention days (default: 7)
   --skip-nginx               Skip Nginx setup (CloudPanel, Caddy, Traefik)
+  --with-landing             Enable optional public landing page on / (console moves to /dashboard)
+  --no-landing               Disable public landing page (default)
   --tls-email <email>        Issue Let's Encrypt certificate via Certbot
   --install-docker           Install Docker Engine + Compose v2 if missing
   --env-file <path>          Production .env file to install (default: production.env)
@@ -74,6 +77,8 @@ while [[ $# -gt 0 ]]; do
     --keep-releases) KEEP_RELEASES="${2:-}"; shift 2 ;;
     --backup-retention) BACKUP_RETENTION_DAYS="${2:-}"; shift 2 ;;
     --skip-nginx) SKIP_NGINX=1; shift ;;
+    --with-landing) ENABLE_LANDING_PAGE="true"; shift ;;
+    --no-landing) ENABLE_LANDING_PAGE="false"; shift ;;
     --tls-email) TLS_EMAIL="${2:-}"; shift 2 ;;
     --install-docker) INSTALL_DOCKER=1; shift ;;
     --env-file) ENV_SOURCE="${2:-}"; shift 2 ;;
@@ -244,6 +249,7 @@ else
     REDIS_URL_VAL="${REDIS_URL_VAL}" \
     DOMAIN="${DOMAIN}" \
     PROXY_PORT="${PROXY_PORT}" \
+    ENABLE_LANDING_PAGE="${ENABLE_LANDING_PAGE}" \
     WAHA_API_KEY="${WAHA_API_KEY}" \
     WAHA_WEBHOOK_SECRET="${WAHA_WEBHOOK_SECRET}" \
     ENCRYPTION_KEY="${ENCRYPTION_KEY}" \
@@ -265,6 +271,7 @@ else
         line = sub_lit(line, "__REDIS_URL__", ENVIRON["REDIS_URL_VAL"])
         line = sub_lit(line, "__DOMAIN__", ENVIRON["DOMAIN"])
         line = sub_lit(line, "__PROXY_PORT__", ENVIRON["PROXY_PORT"])
+        line = sub_lit(line, "__ENABLE_LANDING_PAGE__", ENVIRON["ENABLE_LANDING_PAGE"])
         line = sub_lit(line, "__WAHA_API_KEY__", ENVIRON["WAHA_API_KEY"])
         line = sub_lit(line, "__WAHA_WEBHOOK_SECRET__", ENVIRON["WAHA_WEBHOOK_SECRET"])
         line = sub_lit(line, "__ENCRYPTION_KEY__", ENVIRON["ENCRYPTION_KEY"])

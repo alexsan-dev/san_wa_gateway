@@ -81,7 +81,7 @@ cd /opt/san-wa-src
 sudo ./install.sh
 ```
 
-> **Astuce :** sans options, les deux méthodes lancent le même assistant interactif (configuration de `/etc/san-wa/san-wa.conf`, de `<APP_DIR>/shared/.env` en `chmod 600` avec secrets aléatoires et mot de passe administrateur initial généré, de `/usr/local/sbin/san-wa`, du démarrage automatique `systemd`, des sauvegardes PostgreSQL quotidiennes à `03:15 UTC`, des conteneurs Docker, des migrations, de la création de l'administrateur initial et de `san-wa doctor`). Ajoutez `--build-local` pour compiler les images sur le serveur plutôt que de tirer les images GHCR.
+> **Astuce :** sans options, les deux méthodes lancent le même assistant interactif (configuration de `/etc/san-wa/san-wa.conf`, de `<APP_DIR>/shared/.env` en `chmod 600` avec secrets aléatoires et mot de passe administrateur initial généré, de `/usr/local/sbin/san-wa`, du démarrage automatique `systemd`, des sauvegardes PostgreSQL quotidiennes à `03:15 UTC`, des conteneurs Docker, des migrations, de la création de l'administrateur initial et de `san-wa doctor`). Ajoutez `--build-local` pour compiler les images sur le serveur plutôt que de tirer les images GHCR, ou `--with-landing` pour activer la landing page publique optionnelle sur `/` (la console admin passe sur `/dashboard` ; désactivée par défaut pour ouvrir directement la connexion/console).
 
 <details>
 <summary>Exemples d'installation non interactive (identiques avec npx et ./install.sh)</summary>

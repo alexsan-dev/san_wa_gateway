@@ -8,10 +8,13 @@ import { ErrorBanner } from '../../components/ui/state-views';
 import { ThemeToggle } from '../../components/ui/theme-toggle';
 import { useI18n } from '../../i18n/i18n-context';
 import { ApiClientError, apiMutateSuccess } from '../../lib/api-client';
+import { useRuntimeConfig } from '../../lib/runtime-config-context';
+import Link from 'next/link';
 
 export default function LoginPage() {
   const router = useRouter();
   const { t } = useI18n();
+  const { landingEnabled } = useRuntimeConfig();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
@@ -43,17 +46,13 @@ export default function LoginPage() {
     setSubmitting(true);
     try {
       await apiMutateSuccess('POST', '/api/v1/auth/login', LoginResponseDataSchema, parsed.data);
-      router.replace('/');
+      router.replace(landingEnabled ? '/dashboard' : '/');
     } catch (err) {
       if (err instanceof ApiClientError && err.code === 'TOTP_REQUIRED') {
         setNeedsTwoFactor(true);
         setError(null);
       } else {
-        setError(
-          err instanceof ApiClientError || err instanceof Error
-            ? err
-            : new Error(t.auth.connectionFailedFallback)
-        );
+        setError(err instanceof ApiClientError || err instanceof Error ? err : new Error(t.auth.connectionFailedFallback));
       }
     } finally {
       setSubmitting(false);
@@ -194,13 +193,19 @@ export default function LoginPage() {
             disabled={submitting}
             className="inline-flex min-h-12 w-full items-center justify-center rounded-sm bg-primary px-4 text-sm font-bold text-on-primary transition-colors duration-fast hover:bg-primary-hover disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
           >
-            {submitting
-              ? t.auth.submitting
-              : needsTwoFactor
-                ? t.auth.verifySubmit
-                : t.auth.submit}
+            {submitting ? t.auth.submitting : needsTwoFactor ? t.auth.verifySubmit : t.auth.submit}
           </button>
         </form>
+        {landingEnabled ? (
+          <div className="border-t border-border pt-3 text-center">
+            <Link
+              href="/"
+              className="inline-flex min-h-12 items-center px-3 text-xs font-semibold text-on-surface-muted hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
+            >
+              {t.auth.backToLanding}
+            </Link>
+          </div>
+        ) : null}
       </div>
     </main>
   );

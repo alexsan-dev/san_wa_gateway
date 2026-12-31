@@ -89,6 +89,43 @@ During `san-wa update`:
 
 ---
 
+## 2b. Enabling or Disabling the Optional Public Landing Page (Hosted Server)
+
+The public landing page is **disabled by default (`ENABLE_LANDING_PAGE=false`)** so existing installations continue opening `/login` and the administrator console directly at `/`. You can enable or disable it at runtime on an already-hosted server with zero reinstall, zero database migration, and zero interruption to WhatsApp sessions:
+
+1. **Upgrade to `v0.4.0` or later:**
+   ```bash
+   # [Run on VPS as root / sudo]
+   sudo npx @alexsan-dev/san-wa-gateway@latest --upgrade
+   # Or, if already on the latest CLI:
+   sudo san-wa update --tag v0.4.0
+   ```
+2. **Toggle `ENABLE_LANDING_PAGE` in `<APP_DIR>/shared/.env` (preserving `root:root 600`):**
+   ```bash
+   # [Run on VPS as root / sudo]
+   APP_DIR="$(sudo san-wa app-dir)"
+   if grep -q '^ENABLE_LANDING_PAGE=' "${APP_DIR}/shared/.env"; then
+     sed -i 's/^ENABLE_LANDING_PAGE=.*/ENABLE_LANDING_PAGE=true/' "${APP_DIR}/shared/.env"
+   else
+     printf '\nENABLE_LANDING_PAGE=true\n' >> "${APP_DIR}/shared/.env"
+   fi
+   chown root:root "${APP_DIR}/shared/.env" && chmod 600 "${APP_DIR}/shared/.env"
+   ```
+   *(Optional: also record `SAN_WA_LANDING_PAGE="true"` in `/etc/san-wa/san-wa.conf` to match fresh installer config.)*
+3. **Reload only the dashboard container:**
+   ```bash
+   # [Run on VPS as root / sudo]
+   sudo san-wa restart dashboard
+   ```
+4. **Verify routes:**
+   - `https://wa.example.com/` renders the public open-source landing page.
+   - `https://wa.example.com/login` opens the administrator sign-in screen (with a link back to `/`).
+   - `https://wa.example.com/dashboard` serves the authenticated overview console.
+
+To revert back to the direct login/console behavior at any time, replace `ENABLE_LANDING_PAGE=true` with `ENABLE_LANDING_PAGE=false` and run `sudo san-wa restart dashboard`.
+
+---
+
 ## 3. Break-Glass Admin Password & 2FA Recovery
 
 If you lose both your administrator password and all 8 TOTP 2FA recovery codes:

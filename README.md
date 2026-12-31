@@ -82,7 +82,7 @@ cd /opt/san-wa-src
 sudo ./install.sh
 ```
 
-> **Tip:** Both methods run the exact same interactive wizard when launched without flags (configuring `/etc/san-wa/san-wa.conf`, `<APP_DIR>/shared/.env` `chmod 600` with random secrets & generated initial admin password, `/usr/local/sbin/san-wa`, `systemd` auto-boot, daily PostgreSQL backups at `03:15 UTC`, Docker containers, DB migrations, initial admin seeding, and `san-wa doctor`). Pass `--build-local` to compile Docker images directly on the server instead of pulling prebuilt GHCR images.
+> **Tip:** Both methods run the exact same interactive wizard when launched without flags (configuring `/etc/san-wa/san-wa.conf`, `<APP_DIR>/shared/.env` `chmod 600` with random secrets & generated initial admin password, `/usr/local/sbin/san-wa`, `systemd` auto-boot, daily PostgreSQL backups at `03:15 UTC`, Docker containers, DB migrations, initial admin seeding, and `san-wa doctor`). Pass `--build-local` to compile Docker images directly on the server instead of pulling prebuilt GHCR images, or pass `--with-landing` to serve the optional public open-source landing page at `/` (console moves to `/dashboard`; disabled by default so `/` opens login/console directly).
 
 <details>
 <summary>Non-interactive installation examples (work identically with both npx and ./install.sh)</summary>

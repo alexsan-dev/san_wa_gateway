@@ -1,8 +1,16 @@
 import type { ReleaseNoteEntryDto } from '@san/contracts';
 
-export const GATEWAY_VERSION = '0.3.2';
+export const GATEWAY_VERSION = '0.4.0';
 
 export const RELEASE_NOTES: ReleaseNoteEntryDto[] = [
+  {
+    version: '0.4.0',
+    date: '2026-12-31',
+    highlights: [
+      'Added an optional public open-source landing page (State Kiosk Print aesthetic, bilingual EN/FR, self-hosted WOFF2 fonts, interactive multi-app ticket diagram, and honest market comparison matrix) disabled by default via ENABLE_LANDING_PAGE=false.',
+      'Added runtime toggling (--with-landing / --no-landing in install.sh, provision-vps.sh, and bootstrap-vps.sh; /dashboard route for the authenticated console when enabled) and documented zero-reinstall hosted activation in docs/OPERATIONS.md.',
+    ],
+  },
   {
     version: '0.3.2',
     date: '2026-12-30',

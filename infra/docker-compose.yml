@@ -186,6 +186,7 @@ services:
     restart: unless-stopped
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+      ENABLE_LANDING_PAGE: ${ENABLE_LANDING_PAGE:-false}
     depends_on:
       - api
     networks:

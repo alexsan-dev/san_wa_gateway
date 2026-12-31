@@ -12,6 +12,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { z } from 'zod';
 import { useI18n } from '../../i18n/i18n-context';
 import { apiGetSuccess, apiMutateSuccess, ApiClientError } from '../../lib/api-client';
+import { useRuntimeConfig } from '../../lib/runtime-config-context';
 import { useSwrQuery } from '../../lib/use-swr-query';
 import { LanguageSwitcher } from '../ui/language-switcher';
 import { ColdSkeletonRows, RevalidatingPill } from '../ui/state-views';
@@ -40,6 +41,7 @@ export function DashboardShell({
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useI18n();
+  const { landingEnabled } = useRuntimeConfig();
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
   const [seenVersion, setSeenVersion] = useState<string | null>(null);
 
@@ -93,8 +95,9 @@ export function DashboardShell({
     return null;
   }
 
+  const homeHref = landingEnabled ? '/dashboard' : '/';
   const navItems = [
-    { href: '/', label: t.common.nav.overview },
+    { href: homeHref, label: t.common.nav.overview },
     { href: '/sessions', label: t.common.nav.sessions },
     { href: '/apps', label: t.common.nav.apps },
     { href: '/flows', label: t.common.nav.flows },
@@ -110,7 +113,7 @@ export function DashboardShell({
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2">
           <div className="flex flex-wrap items-center gap-3">
             <Link
-              href="/"
+              href={homeHref}
               className="inline-flex min-h-12 items-center gap-2.5 rounded-sm px-2 text-sm font-bold tracking-tight text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-focus"
             >
               <img
@@ -128,7 +131,7 @@ export function DashboardShell({
 
             <nav aria-label={t.common.navAriaLabel} className="flex flex-wrap items-center gap-1">
               {navItems.map((item) => {
-                const active = pathname === item.href;
+                const active = pathname === item.href || (item.href === '/dashboard' && pathname === '/');
                 return (
                   <Link
                     key={item.href}

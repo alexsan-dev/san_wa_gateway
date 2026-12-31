@@ -16,4 +16,5 @@ export const authEn = {
   verifySubmit: 'Verify & sign in',
   invalidInputFallback: 'Invalid credentials.',
   connectionFailedFallback: 'Unable to sign in.',
+  backToLanding: 'Back to overview page',
 } as const;

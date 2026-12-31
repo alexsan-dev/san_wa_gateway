@@ -1,0 +1,735 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-31T02:50:00.000Z",
+  "title": "Design System: SAN WhatsApp Gateway",
+  "extensions": {
+    "colorMeta": {
+      "operate-primary": {
+        "role": "primary",
+        "displayName": "Signal Emerald",
+        "canonical": "#10B981",
+        "tonalRamp": [
+          "oklch(18% 0.045 162)",
+          "oklch(28% 0.075 162)",
+          "oklch(40% 0.110 162)",
+          "oklch(54% 0.145 162)",
+          "oklch(69% 0.160 162)",
+          "oklch(78% 0.125 162)",
+          "oklch(88% 0.075 162)",
+          "oklch(95% 0.025 162)"
+        ]
+      },
+      "operate-primary-hover": {
+        "role": "primary",
+        "displayName": "Deep Signal Emerald",
+        "canonical": "#059669",
+        "tonalRamp": [
+          "oklch(18% 0.045 163)",
+          "oklch(28% 0.075 163)",
+          "oklch(40% 0.110 163)",
+          "oklch(52% 0.135 163)",
+          "oklch(60% 0.135 163)",
+          "oklch(74% 0.105 163)",
+          "oklch(86% 0.060 163)",
+          "oklch(95% 0.020 163)"
+        ]
+      },
+      "operate-on-primary": {
+        "role": "neutral",
+        "displayName": "Obsidian Ink",
+        "canonical": "#030712",
+        "tonalRamp": [
+          "oklch(13% 0.018 262)",
+          "oklch(22% 0.018 262)",
+          "oklch(34% 0.016 262)",
+          "oklch(48% 0.014 262)",
+          "oklch(62% 0.012 262)",
+          "oklch(76% 0.008 262)",
+          "oklch(88% 0.005 262)",
+          "oklch(96% 0.002 262)"
+        ]
+      },
+      "operate-background": {
+        "role": "neutral",
+        "displayName": "Obsidian Ground",
+        "canonical": "#030712",
+        "tonalRamp": [
+          "oklch(13% 0.018 262)",
+          "oklch(22% 0.018 262)",
+          "oklch(34% 0.016 262)",
+          "oklch(48% 0.014 262)",
+          "oklch(62% 0.012 262)",
+          "oklch(76% 0.008 262)",
+          "oklch(88% 0.005 262)",
+          "oklch(96% 0.002 262)"
+        ]
+      },
+      "operate-surface": {
+        "role": "neutral",
+        "displayName": "Slate Console Surface",
+        "canonical": "#0B0F19",
+        "tonalRamp": [
+          "oklch(16% 0.020 264)",
+          "oklch(26% 0.020 264)",
+          "oklch(38% 0.018 264)",
+          "oklch(50% 0.015 264)",
+          "oklch(64% 0.012 264)",
+          "oklch(78% 0.008 264)",
+          "oklch(88% 0.005 264)",
+          "oklch(96% 0.002 264)"
+        ]
+      },
+      "operate-surface-subtle": {
+        "role": "neutral",
+        "displayName": "Elevated Control Surface",
+        "canonical": "#111827",
+        "tonalRamp": [
+          "oklch(18% 0.024 262)",
+          "oklch(26% 0.024 262)",
+          "oklch(38% 0.020 262)",
+          "oklch(50% 0.016 262)",
+          "oklch(64% 0.012 262)",
+          "oklch(78% 0.008 262)",
+          "oklch(88% 0.005 262)",
+          "oklch(96% 0.002 262)"
+        ]
+      },
+      "operate-on-surface": {
+        "role": "neutral",
+        "displayName": "Crisp Chalk Text",
+        "canonical": "#F9FAFB",
+        "tonalRamp": [
+          "oklch(16% 0.004 250)",
+          "oklch(28% 0.004 250)",
+          "oklch(42% 0.004 250)",
+          "oklch(56% 0.004 250)",
+          "oklch(70% 0.004 250)",
+          "oklch(82% 0.004 250)",
+          "oklch(92% 0.003 250)",
+          "oklch(98% 0.002 250)"
+        ]
+      },
+      "operate-on-surface-muted": {
+        "role": "neutral",
+        "displayName": "Muted Steel Text",
+        "canonical": "#9CA3AF",
+        "tonalRamp": [
+          "oklch(18% 0.012 261)",
+          "oklch(30% 0.014 261)",
+          "oklch(44% 0.015 261)",
+          "oklch(58% 0.016 261)",
+          "oklch(71% 0.016 261)",
+          "oklch(82% 0.012 261)",
+          "oklch(90% 0.008 261)",
+          "oklch(96% 0.004 261)"
+        ]
+      },
+      "operate-border": {
+        "role": "neutral",
+        "displayName": "Hairline Slate Border",
+        "canonical": "#1F2937",
+        "tonalRamp": [
+          "oklch(18% 0.022 258)",
+          "oklch(28% 0.024 258)",
+          "oklch(40% 0.020 258)",
+          "oklch(54% 0.016 258)",
+          "oklch(68% 0.012 258)",
+          "oklch(80% 0.008 258)",
+          "oklch(89% 0.005 258)",
+          "oklch(96% 0.002 258)"
+        ]
+      },
+      "operate-accent": {
+        "role": "secondary",
+        "displayName": "Telemetry Sky",
+        "canonical": "#0EA5E9",
+        "tonalRamp": [
+          "oklch(18% 0.050 237)",
+          "oklch(30% 0.085 237)",
+          "oklch(44% 0.120 237)",
+          "oklch(58% 0.145 237)",
+          "oklch(69% 0.150 237)",
+          "oklch(80% 0.110 237)",
+          "oklch(89% 0.060 237)",
+          "oklch(96% 0.020 237)"
+        ]
+      },
+      "operate-warning": {
+        "role": "tertiary",
+        "displayName": "Amber Hold",
+        "canonical": "#F59E0B",
+        "tonalRamp": [
+          "oklch(20% 0.050 75)",
+          "oklch(34% 0.090 75)",
+          "oklch(48% 0.130 75)",
+          "oklch(64% 0.160 75)",
+          "oklch(77% 0.170 75)",
+          "oklch(85% 0.125 75)",
+          "oklch(91% 0.075 75)",
+          "oklch(96% 0.025 75)"
+        ]
+      },
+      "operate-error": {
+        "role": "tertiary",
+        "displayName": "Alert Crimson",
+        "canonical": "#EF4444",
+        "tonalRamp": [
+          "oklch(18% 0.065 25)",
+          "oklch(30% 0.115 25)",
+          "oklch(44% 0.165 25)",
+          "oklch(56% 0.195 25)",
+          "oklch(64% 0.210 25)",
+          "oklch(76% 0.145 25)",
+          "oklch(87% 0.080 25)",
+          "oklch(95% 0.025 25)"
+        ]
+      },
+      "operate-info": {
+        "role": "tertiary",
+        "displayName": "Diagnostic Blue",
+        "canonical": "#3B82F6",
+        "tonalRamp": [
+          "oklch(18% 0.055 260)",
+          "oklch(30% 0.105 260)",
+          "oklch(44% 0.155 260)",
+          "oklch(56% 0.190 260)",
+          "oklch(62% 0.195 260)",
+          "oklch(75% 0.140 260)",
+          "oklch(87% 0.075 260)",
+          "oklch(95% 0.025 260)"
+        ]
+      },
+      "operate-light-primary": {
+        "role": "primary",
+        "displayName": "Light Mode Forest Emerald",
+        "canonical": "#047857",
+        "tonalRamp": [
+          "oklch(18% 0.045 163)",
+          "oklch(28% 0.075 163)",
+          "oklch(40% 0.105 163)",
+          "oklch(51% 0.115 163)",
+          "oklch(64% 0.120 163)",
+          "oklch(76% 0.095 163)",
+          "oklch(87% 0.055 163)",
+          "oklch(95% 0.020 163)"
+        ]
+      },
+      "operate-light-background": {
+        "role": "neutral",
+        "displayName": "Light Canvas Slate",
+        "canonical": "#F1F5F9",
+        "tonalRamp": [
+          "oklch(18% 0.012 248)",
+          "oklch(30% 0.012 248)",
+          "oklch(44% 0.012 248)",
+          "oklch(58% 0.012 248)",
+          "oklch(72% 0.010 248)",
+          "oklch(84% 0.008 248)",
+          "oklch(93% 0.006 248)",
+          "oklch(97% 0.005 248)"
+        ]
+      },
+      "operate-light-surface": {
+        "role": "neutral",
+        "displayName": "Light Card Paper",
+        "canonical": "#FFFFFF",
+        "tonalRamp": [
+          "oklch(16% 0.002 250)",
+          "oklch(28% 0.002 250)",
+          "oklch(42% 0.002 250)",
+          "oklch(56% 0.002 250)",
+          "oklch(70% 0.002 250)",
+          "oklch(84% 0.001 250)",
+          "oklch(94% 0.001 250)",
+          "oklch(100% 0.000 0)"
+        ]
+      },
+      "operate-light-surface-subtle": {
+        "role": "neutral",
+        "displayName": "Light Control Well",
+        "canonical": "#F8FAFC",
+        "tonalRamp": [
+          "oklch(18% 0.008 248)",
+          "oklch(30% 0.008 248)",
+          "oklch(44% 0.008 248)",
+          "oklch(58% 0.008 248)",
+          "oklch(72% 0.006 248)",
+          "oklch(85% 0.005 248)",
+          "oklch(94% 0.004 248)",
+          "oklch(98% 0.003 248)"
+        ]
+      },
+      "operate-light-on-surface": {
+        "role": "neutral",
+        "displayName": "Light Mode Ink",
+        "canonical": "#0F172A",
+        "tonalRamp": [
+          "oklch(21% 0.032 262)",
+          "oklch(30% 0.028 262)",
+          "oklch(42% 0.024 262)",
+          "oklch(54% 0.020 262)",
+          "oklch(68% 0.015 262)",
+          "oklch(80% 0.010 262)",
+          "oklch(90% 0.006 262)",
+          "oklch(96% 0.003 262)"
+        ]
+      },
+      "operate-light-on-surface-muted": {
+        "role": "neutral",
+        "displayName": "Light Mode Muted Slate",
+        "canonical": "#475569",
+        "tonalRamp": [
+          "oklch(18% 0.024 256)",
+          "oklch(30% 0.026 256)",
+          "oklch(44% 0.028 256)",
+          "oklch(56% 0.024 256)",
+          "oklch(68% 0.018 256)",
+          "oklch(80% 0.012 256)",
+          "oklch(90% 0.007 256)",
+          "oklch(96% 0.003 256)"
+        ]
+      },
+      "operate-light-border": {
+        "role": "neutral",
+        "displayName": "Light Hairline Border",
+        "canonical": "#E2E8F0",
+        "tonalRamp": [
+          "oklch(20% 0.016 250)",
+          "oklch(32% 0.016 250)",
+          "oklch(46% 0.016 250)",
+          "oklch(60% 0.015 250)",
+          "oklch(74% 0.014 250)",
+          "oklch(84% 0.012 250)",
+          "oklch(92% 0.011 250)",
+          "oklch(97% 0.005 250)"
+        ]
+      },
+      "operate-light-accent": {
+        "role": "secondary",
+        "displayName": "Light Telemetry Sky",
+        "canonical": "#0284C7",
+        "tonalRamp": [
+          "oklch(18% 0.050 241)",
+          "oklch(30% 0.085 241)",
+          "oklch(44% 0.120 241)",
+          "oklch(58% 0.135 241)",
+          "oklch(68% 0.135 241)",
+          "oklch(79% 0.100 241)",
+          "oklch(89% 0.055 241)",
+          "oklch(96% 0.020 241)"
+        ]
+      },
+      "kiosk-board": {
+        "role": "neutral",
+        "displayName": "Recycled Gray-Buff Board",
+        "canonical": "#E2DCD1",
+        "tonalRamp": [
+          "oklch(18% 0.012 80)",
+          "oklch(30% 0.014 80)",
+          "oklch(44% 0.015 80)",
+          "oklch(58% 0.016 80)",
+          "oklch(72% 0.016 80)",
+          "oklch(83% 0.015 80)",
+          "oklch(89% 0.015 80)",
+          "oklch(95% 0.008 80)"
+        ]
+      },
+      "kiosk-board-deep": {
+        "role": "neutral",
+        "displayName": "Deep Recycled Board",
+        "canonical": "#D7D2C6",
+        "tonalRamp": [
+          "oklch(18% 0.012 82)",
+          "oklch(30% 0.014 82)",
+          "oklch(44% 0.015 82)",
+          "oklch(58% 0.016 82)",
+          "oklch(72% 0.016 82)",
+          "oklch(82% 0.015 82)",
+          "oklch(86% 0.015 82)",
+          "oklch(95% 0.008 82)"
+        ]
+      },
+      "kiosk-board-paper": {
+        "role": "neutral",
+        "displayName": "Warm Kiosk Paper",
+        "canonical": "#EAE5DC",
+        "tonalRamp": [
+          "oklch(18% 0.010 80)",
+          "oklch(30% 0.012 80)",
+          "oklch(44% 0.013 80)",
+          "oklch(58% 0.014 80)",
+          "oklch(72% 0.014 80)",
+          "oklch(84% 0.013 80)",
+          "oklch(92% 0.012 80)",
+          "oklch(96% 0.006 80)"
+        ]
+      },
+      "kiosk-navy": {
+        "role": "primary",
+        "displayName": "Night Navy Ink",
+        "canonical": "#213860",
+        "tonalRamp": [
+          "oklch(18% 0.045 260)",
+          "oklch(28% 0.070 260)",
+          "oklch(35% 0.085 260)",
+          "oklch(48% 0.085 260)",
+          "oklch(62% 0.075 260)",
+          "oklch(76% 0.055 260)",
+          "oklch(87% 0.030 260)",
+          "oklch(95% 0.012 260)"
+        ]
+      },
+      "kiosk-navy-ink": {
+        "role": "primary",
+        "displayName": "Deep Navy Ink",
+        "canonical": "#1A2D4E",
+        "tonalRamp": [
+          "oklch(16% 0.040 260)",
+          "oklch(24% 0.065 260)",
+          "oklch(30% 0.078 260)",
+          "oklch(44% 0.078 260)",
+          "oklch(58% 0.068 260)",
+          "oklch(74% 0.048 260)",
+          "oklch(86% 0.025 260)",
+          "oklch(95% 0.010 260)"
+        ]
+      },
+      "kiosk-red": {
+        "role": "secondary",
+        "displayName": "Civic Vermilion Red",
+        "canonical": "#BD3928",
+        "tonalRamp": [
+          "oklch(18% 0.060 28)",
+          "oklch(30% 0.110 28)",
+          "oklch(42% 0.150 28)",
+          "oklch(51% 0.172 28)",
+          "oklch(64% 0.150 28)",
+          "oklch(76% 0.110 28)",
+          "oklch(87% 0.060 28)",
+          "oklch(95% 0.020 28)"
+        ]
+      },
+      "kiosk-red-ink": {
+        "role": "secondary",
+        "displayName": "Deep Vermilion Ink",
+        "canonical": "#9D2E20",
+        "tonalRamp": [
+          "oklch(16% 0.055 28)",
+          "oklch(28% 0.105 28)",
+          "oklch(38% 0.135 28)",
+          "oklch(45% 0.152 28)",
+          "oklch(60% 0.135 28)",
+          "oklch(74% 0.095 28)",
+          "oklch(86% 0.055 28)",
+          "oklch(95% 0.018 28)"
+        ]
+      },
+      "kiosk-olive": {
+        "role": "tertiary",
+        "displayName": "Depot Olive Green",
+        "canonical": "#6B7745",
+        "tonalRamp": [
+          "oklch(18% 0.025 112)",
+          "oklch(30% 0.045 112)",
+          "oklch(44% 0.065 112)",
+          "oklch(54% 0.075 112)",
+          "oklch(66% 0.070 112)",
+          "oklch(78% 0.050 112)",
+          "oklch(88% 0.030 112)",
+          "oklch(95% 0.012 112)"
+        ]
+      },
+      "kiosk-olive-dark": {
+        "role": "tertiary",
+        "displayName": "Deep Depot Olive",
+        "canonical": "#4F5932",
+        "tonalRamp": [
+          "oklch(16% 0.022 112)",
+          "oklch(28% 0.042 112)",
+          "oklch(40% 0.058 112)",
+          "oklch(44% 0.062 112)",
+          "oklch(60% 0.055 112)",
+          "oklch(74% 0.042 112)",
+          "oklch(86% 0.025 112)",
+          "oklch(95% 0.010 112)"
+        ]
+      },
+      "kiosk-slate": {
+        "role": "neutral",
+        "displayName": "Charcoal Slate",
+        "canonical": "#353941",
+        "tonalRamp": [
+          "oklch(16% 0.012 262)",
+          "oklch(26% 0.014 262)",
+          "oklch(35% 0.016 262)",
+          "oklch(48% 0.014 262)",
+          "oklch(62% 0.012 262)",
+          "oklch(76% 0.008 262)",
+          "oklch(88% 0.005 262)",
+          "oklch(95% 0.002 262)"
+        ]
+      },
+      "kiosk-muted": {
+        "role": "neutral",
+        "displayName": "Stamped Ash",
+        "canonical": "#525861",
+        "tonalRamp": [
+          "oklch(18% 0.012 256)",
+          "oklch(30% 0.014 256)",
+          "oklch(45% 0.015 256)",
+          "oklch(56% 0.014 256)",
+          "oklch(68% 0.012 256)",
+          "oklch(80% 0.008 256)",
+          "oklch(89% 0.005 256)",
+          "oklch(95% 0.002 256)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display (Kiosk Monument)",
+        "purpose": "Two-line uppercase three-ink display headline on the .san-landing first viewport using self-hosted Pragati Narrow (clamp(44px, 6.7vw, 88px))."
+      },
+      "headline": {
+        "displayName": "Headline (Kiosk Condensed)",
+        "purpose": "Section headings, narrative titles, and ticket lane labels on .san-landing using self-hosted Archivo Narrow (clamp(22px, 2.1vw, 28px))."
+      },
+      "title": {
+        "displayName": "Title (Operate Console Heading)",
+        "purpose": "Authenticated Operate dashboard page headers (20px text-xl) and login card headings (18px text-lg) using Inter."
+      },
+      "body": {
+        "displayName": "Body (Dual-Surface UI Copy)",
+        "purpose": "Operate table rows and descriptions in Inter (12px-14px) and .san-landing copy in self-hosted Spline Sans (13px-17px)."
+      },
+      "label": {
+        "displayName": "Label & Monospace Telemetry",
+        "purpose": "API key prefixes, tabular counters, CLI commands, status badges, and TOTP inputs in JetBrains Mono / JetBrains Mono Kiosk (10px-13px)."
+      }
+    },
+    "shadows": [
+      {
+        "name": "san-shadow-none",
+        "value": "none",
+        "purpose": "Default flat elevation for all .san-landing print elements and rest-state Operate cards."
+      },
+      {
+        "name": "san-shadow-sm",
+        "value": "0 1px 2px 0 rgba(0, 0, 0, 0.05)",
+        "purpose": "Subtle recessed contrast on compact Operate controls."
+      },
+      {
+        "name": "san-shadow-md",
+        "value": "0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1)",
+        "purpose": "Light floating lift for elevated Operate popovers."
+      },
+      {
+        "name": "san-shadow-lg",
+        "value": "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)",
+        "purpose": "Modal container elevation above sticky header layers."
+      },
+      {
+        "name": "san-shadow-xl",
+        "value": "0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)",
+        "purpose": "Maximum dialog overlay separation (WhatsNewModal)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "san-duration-fast",
+        "value": "150ms",
+        "purpose": "Operate button, nav tab, and focus ring color transitions."
+      },
+      {
+        "name": "san-duration-normal",
+        "value": "250ms",
+        "purpose": "Standard Operate panel transitions."
+      },
+      {
+        "name": "san-duration-slow",
+        "value": "400ms",
+        "purpose": "Deliberate modal reveal transitions."
+      },
+      {
+        "name": "san-ease-standard",
+        "value": "cubic-bezier(0.2, 0.0, 0.0, 1.0)",
+        "purpose": "Default Operate UI easing curve."
+      },
+      {
+        "name": "san-ease-spring",
+        "value": "cubic-bezier(0.175, 0.885, 0.32, 1.275)",
+        "purpose": "Tactile overshoot curve defined in tokens.css."
+      },
+      {
+        "name": "san-ease-decelerate",
+        "value": "cubic-bezier(0.0, 0.0, 0.2, 1.0)",
+        "purpose": "Incoming element deceleration curve."
+      },
+      {
+        "name": "kiosk-ease",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Crisp 140ms-150ms print-plate hover translation on .san-landing buttons and ticket stubs."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "kiosk-sm",
+        "value": "600px"
+      },
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "kiosk-md",
+        "value": "820px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "kiosk-lg",
+        "value": "1120px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      },
+      {
+        "name": "kiosk-max",
+        "value": "1440px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Operate Primary Button",
+      "kind": "button",
+      "refersTo": "button-operate-primary",
+      "description": "Primary action CTA in the authenticated Operate console (48px target height, signal emerald fill).",
+      "html": "<button type=\"button\" class=\"ds-btn-operate-primary\">New QR Session</button>",
+      "css": ".ds-btn-operate-primary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 16px; border: 0; border-radius: var(--san-radius-sm, 4px); background-color: var(--san-color-primary, #10B981); color: var(--san-color-on-primary, #030712); font-family: var(--san-font-sans, Inter, sans-serif); font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color 150ms cubic-bezier(0.2, 0.0, 0.0, 1.0); } .ds-btn-operate-primary:hover { background-color: var(--san-color-primary-hover, #059669); } .ds-btn-operate-primary:active { transform: translateY(1px); } .ds-btn-operate-primary:focus-visible { outline: 2px solid var(--san-color-border-focus, #0EA5E9); outline-offset: 2px; }"
+    },
+    {
+      "name": "Operate Secondary Button",
+      "kind": "button",
+      "refersTo": "button-operate-secondary",
+      "description": "Secondary toolbar and retry button in the Operate console.",
+      "html": "<button type=\"button\" class=\"ds-btn-operate-secondary\">What's New</button>",
+      "css": ".ds-btn-operate-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 0 12px; border: 1px solid var(--san-color-border, #1F2937); border-radius: var(--san-radius-sm, 4px); background-color: var(--san-color-surface-subtle, #111827); color: var(--san-color-on-surface, #F9FAFB); font-family: var(--san-font-sans, Inter, sans-serif); font-size: 12px; font-weight: 600; cursor: pointer; transition: border-color 150ms cubic-bezier(0.2, 0.0, 0.0, 1.0); } .ds-btn-operate-secondary:hover { border-color: var(--san-color-border-focus, #0EA5E9); } .ds-btn-operate-secondary:active { opacity: 0.9; } .ds-btn-operate-secondary:focus-visible { outline: 2px solid var(--san-color-border-focus, #0EA5E9); outline-offset: 2px; }"
+    },
+    {
+      "name": "Operate Status Badge",
+      "kind": "chip",
+      "refersTo": "badge-operate-status",
+      "description": "Pill-shaped telemetry status badge with semantic 8px dot and tabular numerals.",
+      "html": "<div class=\"ds-badge-row\"><span class=\"ds-badge-status ds-badge-active\"><span class=\"ds-badge-dot\"></span>SSE Live</span><span class=\"ds-badge-status ds-badge-error\"><span class=\"ds-badge-dot\"></span>timelock_463</span></div>",
+      "css": ".ds-badge-row { display: inline-flex; gap: 8px; flex-wrap: wrap; } .ds-badge-status { display: inline-flex; align-items: center; gap: 6px; border-radius: 9999px; border: 1px solid var(--san-color-border, #1F2937); background-color: var(--san-color-surface, #0B0F19); padding: 4px 10px; color: var(--san-color-on-surface, #F9FAFB); font-family: var(--san-font-sans, Inter, sans-serif); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; } .ds-badge-dot { width: 8px; height: 8px; border-radius: 9999px; } .ds-badge-active { border-color: rgba(16, 185, 129, 0.5); background-color: rgba(16, 185, 129, 0.15); } .ds-badge-active .ds-badge-dot { background-color: var(--san-color-success, #10B981); } .ds-badge-error { border-color: rgba(239, 68, 68, 0.6); background-color: rgba(239, 68, 68, 0.15); } .ds-badge-error .ds-badge-dot { background-color: var(--san-color-error, #EF4444); }"
+    },
+    {
+      "name": "Operate Input Field",
+      "kind": "input",
+      "refersTo": "input-operate",
+      "description": "48px text and TOTP input field inside Operate forms and filter bars.",
+      "html": "<div class=\"ds-field-wrap\"><label class=\"ds-field-label\" for=\"ds-totp\">TOTP Code</label><input id=\"ds-totp\" type=\"text\" class=\"ds-input-operate\" value=\"482910\" /></div>",
+      "css": ".ds-field-wrap { display: flex; flex-direction: column; gap: 4px; max-width: 260px; } .ds-field-label { color: var(--san-color-on-surface, #F9FAFB); font-family: var(--san-font-sans, Inter, sans-serif); font-size: 12px; font-weight: 600; } .ds-input-operate { min-height: 48px; width: 100%; border: 1px solid var(--san-color-border, #1F2937); border-radius: var(--san-radius-sm, 4px); background-color: var(--san-color-surface-subtle, #111827); padding: 0 12px; color: var(--san-color-on-surface, #F9FAFB); font-family: var(--san-font-mono, ui-monospace, monospace); font-size: 14px; font-variant-numeric: tabular-nums; } .ds-input-operate:hover { border-color: var(--san-color-on-surface-muted, #9CA3AF); } .ds-input-operate:focus-visible { outline: 2px solid var(--san-color-border-focus, #0EA5E9); outline-offset: 0; border-color: var(--san-color-border-focus, #0EA5E9); }"
+    },
+    {
+      "name": "Operate Telemetry Card",
+      "kind": "card",
+      "refersTo": "card-operate",
+      "description": "Hairline-bordered Operate console panel on dark slate surface.",
+      "html": "<section class=\"ds-card-operate\"><div class=\"ds-card-head\"><h3 class=\"ds-card-title\">Sessions Health</h3><span class=\"ds-card-meta\">184 outbound / 24h</span></div><p class=\"ds-card-copy\">Strict concurrency: 1 FIFO queue with 1.2s-3.5s human jitter active.</p></section>",
+      "css": ".ds-card-operate { border: 1px solid var(--san-color-border, #1F2937); border-radius: var(--san-radius-md, 8px); background-color: var(--san-color-surface, #0B0F19); padding: 16px; color: var(--san-color-on-surface, #F9FAFB); font-family: var(--san-font-sans, Inter, sans-serif); } .ds-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; } .ds-card-title { margin: 0; font-size: 14px; font-weight: 700; } .ds-card-meta { color: var(--san-color-primary, #10B981); font-family: var(--san-font-mono, ui-monospace, monospace); font-size: 12px; font-variant-numeric: tabular-nums; } .ds-card-copy { margin: 0; color: var(--san-color-on-surface-muted, #9CA3AF); font-size: 12px; line-height: 1.5; }"
+    },
+    {
+      "name": "Kiosk Sign In Button",
+      "kind": "button",
+      "refersTo": "button-kiosk-signin",
+      "description": "Primary Night Navy print plate button in the State Kiosk Print landing header.",
+      "html": "<a href=\"#login\" class=\"ds-kiosk-signin\">Sign In</a>",
+      "css": ".ds-kiosk-signin { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; min-width: 96px; padding: 0 20px; border: 1.5px solid #213860; border-radius: 0; background-color: #213860; color: #EAE5DC; font-family: 'Spline Sans', -apple-system, sans-serif; font-size: 14px; font-weight: 600; text-decoration: none; transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-kiosk-signin:hover { background-color: #BD3928; border-color: #BD3928; transform: translate(-1px, -1px); } .ds-kiosk-signin:active { transform: translate(0, 0); } .ds-kiosk-signin:focus-visible { outline: 2px solid #BD3928; outline-offset: 2px; }"
+    },
+    {
+      "name": "Kiosk CLI Ledger & Copy Action",
+      "kind": "input",
+      "refersTo": "button-kiosk-copy",
+      "description": "Full-width CLI command ledger paired with a solid Civic Vermilion COPY stamp button and outlined GitHub button.",
+      "html": "<div class=\"ds-kiosk-install\"><div class=\"ds-kiosk-cli\"><code class=\"ds-kiosk-cmd\">sudo npx @alexsan-dev/san-wa-gateway</code><button type=\"button\" class=\"ds-kiosk-copy\">COPY</button></div><a href=\"#repo\" class=\"ds-kiosk-outline\"><span>GitHub</span><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/></svg></a></div>",
+      "css": ".ds-kiosk-install { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; } .ds-kiosk-cli { flex: 1 1 300px; display: flex; align-items: stretch; min-height: 46px; border: 1.5px solid #213860; background-color: #EAE5DC; } .ds-kiosk-cmd { flex: 1 1 auto; display: flex; align-items: center; padding: 0 16px; color: #1A2D4E; font-family: ui-monospace, Menlo, monospace; font-size: 13px; white-space: nowrap; } .ds-kiosk-copy { min-height: 44px; min-width: 88px; padding: 0 18px; border: 0; border-left: 1.5px solid #213860; border-radius: 0; background-color: #BD3928; color: #EAE5DC; font-family: 'Archivo Narrow', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; transition: background-color 140ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-kiosk-copy:hover { background-color: #9D2E20; } .ds-kiosk-copy:active { background-color: #4F5932; } .ds-kiosk-copy:focus-visible { outline: 2px solid #BD3928; outline-offset: 2px; } .ds-kiosk-outline { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 46px; min-width: 118px; padding: 0 16px; border: 1.5px solid #213860; border-radius: 0; background-color: transparent; color: #213860; font-family: 'Spline Sans', sans-serif; font-size: 14px; font-weight: 600; text-decoration: none; transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-kiosk-outline:hover { background-color: #213860; color: #EAE5DC; transform: translate(-1px, -1px); } .ds-kiosk-outline:focus-visible { outline: 2px solid #BD3928; outline-offset: 2px; }"
+    },
+    {
+      "name": "Kiosk Ticket Lane Stub",
+      "kind": "custom",
+      "refersTo": "card-kiosk-stub",
+      "description": "Signature interactive perforated dispatch stub with dashed index divider and three-ink geometric marks.",
+      "html": "<button type=\"button\" class=\"ds-kiosk-stub\" data-active=\"true\"><span class=\"ds-kiosk-stub-num\">01</span><span class=\"ds-kiosk-stub-label\">OTP AUTH</span><span class=\"ds-kiosk-stub-mark\" aria-hidden=\"true\"><span class=\"ds-kiosk-dot\"></span><span class=\"ds-kiosk-tri\"></span><span class=\"ds-kiosk-bar\"></span></span></button>",
+      "css": ".ds-kiosk-stub { display: flex; align-items: center; width: 100%; max-width: 300px; min-height: 44px; border: 1.5px solid #213860; border-radius: 0; background-color: #EAE5DC; padding: 0 12px 0 0; cursor: pointer; text-align: left; transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-kiosk-stub[data-active=\"true\"] { border-color: #BD3928; background-color: #F2EEE6; } .ds-kiosk-stub:hover { background-color: #F2EEE6; transform: translate(2px, -1px); } .ds-kiosk-stub:active { transform: translate(0, 0); } .ds-kiosk-stub:focus-visible { outline: 2px solid #BD3928; outline-offset: 2px; } .ds-kiosk-stub-num { display: inline-flex; align-items: center; justify-content: center; width: 38px; min-height: 42px; border-right: 1.5px dashed #213860; font-family: ui-monospace, Menlo, monospace; font-size: 12px; font-weight: 600; color: #213860; font-variant-numeric: tabular-nums; } .ds-kiosk-stub-label { flex: 1 1 auto; padding: 0 10px; font-family: 'Archivo Narrow', sans-serif; font-size: 15px; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: #213860; } .ds-kiosk-stub-mark { display: inline-flex; align-items: center; gap: 3px; } .ds-kiosk-dot { width: 9px; height: 9px; border-radius: 9999px; background-color: #213860; } .ds-kiosk-tri { width: 0; height: 0; border-left: 5px solid transparent; border-bottom: 10px solid #BD3928; } .ds-kiosk-bar { width: 7px; height: 10px; background-color: #6B7745; }"
+    },
+    {
+      "name": "Kiosk Header Navigation Bar",
+      "kind": "nav",
+      "refersTo": "button-kiosk-signin",
+      "description": "Full-width civic kiosk header bar with 1.5px Night Navy bottom rule, EN/FR toggle, and Sign In plate.",
+      "html": "<header class=\"ds-kiosk-header\"><span class=\"ds-kiosk-wordmark\">SAN WhatsApp Gateway</span><nav class=\"ds-kiosk-nav\"><a href=\"#story\" class=\"ds-kiosk-link\">Story</a><a href=\"#queues\" class=\"ds-kiosk-link\">Queues</a><a href=\"#compare\" class=\"ds-kiosk-link\">Compare</a><button type=\"button\" class=\"ds-kiosk-lang\">EN / FR</button><a href=\"#login\" class=\"ds-kiosk-nav-cta\">Sign In</a></nav></header>",
+      "css": ".ds-kiosk-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 12px 20px; background-color: #E2DCD1; border-bottom: 1.5px solid #213860; } .ds-kiosk-wordmark { font-family: 'Spline Sans', sans-serif; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: #213860; } .ds-kiosk-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; } .ds-kiosk-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; font-family: 'Spline Sans', sans-serif; font-size: 14px; font-weight: 500; color: #1A2D4E; text-decoration: none; } .ds-kiosk-link:hover { color: #BD3928; text-decoration: underline; text-underline-offset: 6px; } .ds-kiosk-link:focus-visible { outline: 2px solid #BD3928; outline-offset: 2px; } .ds-kiosk-lang { min-height: 44px; min-width: 52px; padding: 0 8px; background: transparent; border: 1.5px solid transparent; font-family: ui-monospace, Menlo, monospace; font-size: 12px; font-weight: 600; color: #213860; cursor: pointer; } .ds-kiosk-lang:hover { border-color: #213860; } .ds-kiosk-lang:focus-visible { outline: 2px solid #BD3928; outline-offset: 2px; } .ds-kiosk-nav-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 20px; background-color: #213860; border: 1.5px solid #213860; color: #EAE5DC; font-family: 'Spline Sans', sans-serif; font-size: 14px; font-weight: 600; text-decoration: none; } .ds-kiosk-nav-cta:hover { background-color: #BD3928; border-color: #BD3928; } .ds-kiosk-nav-cta:focus-visible { outline: 2px solid #BD3928; outline-offset: 2px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Sovereign Switchboard and Civic Dispatch Ledger",
+    "overview": "SAN WhatsApp Gateway operates across two strictly isolated visual contexts within one Next.js 15 application. The authenticated Operate console (`/dashboard`, `/login`, `/sessions`, `/apps`, `/flows`, `/logs`, `/settings`, `/pair`) uses a High-Density Enterprise dark-first instrument aesthetic built around obsidian slate surfaces, signal emerald primary actions, and non-destructive five-state telemetry (Cold Skeleton, Empty, Populated, Stale-While-Revalidate, and Actionable Error).\n\nWhen `ENABLE_LANDING_PAGE=true` is enabled at runtime, the optional public landing page at `/` adopts the State Kiosk Print visual world scoped strictly under `.san-landing`. Rather than glowing dark SaaS gradients or generic marketing cards, the landing surface presents a perforated ticket dispatch strip printed in three restricted offset inks (night navy, civic vermilion red, and depot olive green) on recycled gray-buff board.\n\nBoth worlds reject purple/indigo gradients, neon borders, soft 3D clay illustrations, external CDN font requests, and placeholder Lorem Ipsum. Every control enforces 44px+ interactive targets, visible keyboard focus rings, `tabular-nums` alignment on metrics, and full `prefers-reduced-motion: reduce` compliance.",
+    "keyCharacteristics": [
+      "Strict surface separation: `--san-*` tokens govern the Operate console while `.san-landing` isolates `--kiosk-*` State Kiosk Print tokens.",
+      "Zero external font or script dependencies under strict CSP (`font-src 'self'`, `img-src 'self' data: blob:`).",
+      "Deterministic 4px spacing base, crisp 1px-1.5px borders, and zero-shadow or minimal-elevation layering.",
+      "Accessibility-first interaction: 44px-48px touch targets, semantic landmarks, `aria-live` state feedback, and English/French parity."
+    ],
+    "rules": [
+      {
+        "name": "The Surface Isolation Rule",
+        "body": "Never import `--kiosk-*` print tokens into Operate console components, and never bleed `--san-*` dark neon-emerald surfaces into `.san-landing`.",
+        "section": "colors"
+      },
+      {
+        "name": "The Three-Ink Discipline Rule",
+        "body": "Within `.san-landing`, reserve civic vermilion red for active lane state, `COPY`, and `463 BREAKER` warnings, and reserve depot olive green for queue clearance and affirmative comparison cells.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Numerals Rule",
+        "body": "Apply `font-variant-numeric: tabular-nums` on every counter, 24h message metric, quota indicator, TOTP input, timestamp, and ticket stub index (`01`, `02`, `03`).",
+        "section": "typography"
+      },
+      {
+        "name": "The Self-Hosted Font Rule",
+        "body": "Serve all landing display and body fonts exclusively from local `/fonts/*.woff2` assets and keep Operate console fonts offline-safe without external CDN stylesheet requests.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-Print Depth Rule",
+        "body": "Never apply CSS `box-shadow`, glassmorphism blur, or radial glow effects to `.san-landing`; express hierarchy strictly with ink contrast, rule thickness (`1px`, `1.5px`, `4px`), and paper board tones.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Hairline Layering Rule",
+        "body": "In the Operate console, separate nested panels (`surface` inside `background`, `surface-subtle` inside `surface`) with `1px` solid `operate-border` strokes rather than heavy drop shadows.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do enforce `44px`-`48px` minimum hit targets (`min-h-12` in Operate, `min-height: 44px` in `.san-landing`) on every link, tab, button, and form input.",
+      "Do apply `font-variant-numeric: tabular-nums` to all live counters, timestamps, TOTP codes, and queue metrics.",
+      "Do preserve all five non-destructive UI states (`ColdSkeletonRows`, `EmptyStateView`, `Populated`, `RevalidatingPill` for SWR/offline, and actionable `ErrorBanner` with retry) on every Operate data view.",
+      "Do pair every color, spacing, and typography decision with existing `--san-*` (`tokens.css`) or `--kiosk-*` (`landing-tokens.css`) custom properties, keeping `.san-landing` scoped away from Operate routes.",
+      "Do respect `@media (prefers-reduced-motion: reduce)` by collapsing transitions and animations to `0.01ms`."
+    ],
+    "donts": [
+      "Don't introduce purple/indigo gradients, glowing neon shadows, glassmorphism blurs, or 3D clay illustrations on either surface.",
+      "Don't add external Google Fonts links, third-party CDN stylesheets, or unhosted image URLs that violate the strict `font-src 'self'` and `img-src 'self' data: blob:` CSP.",
+      "Don't place `box-shadow` or rounded corners onto `.san-landing` cards, buttons, tables, or CLI panels (except the `9999px` miniature geometric dots inside ticket marks).",
+      "Don't invent placeholder testimonials, fake star counts, latency claims, or present `baileys` / `meta_cloud` roadmap stubs as active drivers.",
+      "Don't suppress `:focus-visible` outlines or apply `select-none` globally on `<body>` where operators and developers copy CLI commands and synthetic payloads."
+    ]
+  }
+}

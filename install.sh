@@ -22,6 +22,7 @@ EXTERNAL_DATABASE_URL=""
 REDIS_MODE="bundled"
 EXTERNAL_REDIS_URL=""
 BUILD_MODE="ghcr"
+ENABLE_LANDING_PAGE="false"
 ADMIN_EMAIL=""
 ADMIN_PASSWORD=""
 INSTALL_DOCKER=1
@@ -86,6 +87,8 @@ Options:
   --redis-mode <mode>        bundled | external (default: bundled)
   --redis-url <url>          External Redis connection string (when --redis-mode external)
   --build-local              Build container images from source instead of pulling GHCR images
+  --with-landing             Enable optional public landing page on / (console moves to /dashboard)
+  --no-landing               Disable public landing page (default: / opens console/login directly)
   --admin-email <email>      Initial administrator email (default: admin@<domain>)
   --admin-password <pass>    Initial administrator password (random 24-char generated if omitted)
   --no-install-docker        Fail instead of installing Docker Engine automatically if missing
@@ -113,6 +116,8 @@ while [[ $# -gt 0 ]]; do
     --redis-mode) REDIS_MODE="${2:-}"; shift 2 ;;
     --redis-url) EXTERNAL_REDIS_URL="${2:-}"; shift 2 ;;
     --build-local) BUILD_MODE="local"; shift ;;
+    --with-landing) ENABLE_LANDING_PAGE="true"; shift ;;
+    --no-landing) ENABLE_LANDING_PAGE="false"; shift ;;
     --admin-email) ADMIN_EMAIL="${2:-}"; shift 2 ;;
     --admin-password) ADMIN_PASSWORD="${2:-}"; shift 2 ;;
     --no-install-docker) INSTALL_DOCKER=0; shift ;;
@@ -351,6 +356,9 @@ if [[ "${NON_INTERACTIVE}" -eq 0 && -t 0 && -z "${DOMAIN}" && "${DRY_RUN}" -eq 0
   local_build_choice="n"
   read -r -p "Build containers locally from source instead of GHCR images? [y/N]: " local_build_choice
   [[ "${local_build_choice}" =~ ^[Yy]$ ]] && BUILD_MODE="local"
+  local_landing_choice="n"
+  read -r -p "Enable optional public landing page on / (moves admin console to /dashboard)? [y/N]: " local_landing_choice
+  [[ "${local_landing_choice}" =~ ^[Yy]$ ]] && ENABLE_LANDING_PAGE="true"
 fi
 
 [[ -n "${DOMAIN}" ]] || { usage >&2; die "--domain is required."; }
@@ -513,6 +521,7 @@ render_production_env() {
   REDIS_URL_VAL="${REDIS_URL_VAL}" \
   DOMAIN="${DOMAIN}" \
   PROXY_PORT="${PROXY_PORT}" \
+  ENABLE_LANDING_PAGE="${ENABLE_LANDING_PAGE}" \
   WAHA_API_KEY="${WAHA_API_KEY}" \
   WAHA_WEBHOOK_SECRET="${WAHA_WEBHOOK_SECRET}" \
   ENCRYPTION_KEY="${ENCRYPTION_KEY}" \
@@ -534,6 +543,7 @@ render_production_env() {
       line = sub_lit(line, "__REDIS_URL__", ENVIRON["REDIS_URL_VAL"])
       line = sub_lit(line, "__DOMAIN__", ENVIRON["DOMAIN"])
       line = sub_lit(line, "__PROXY_PORT__", ENVIRON["PROXY_PORT"])
+      line = sub_lit(line, "__ENABLE_LANDING_PAGE__", ENVIRON["ENABLE_LANDING_PAGE"])
       line = sub_lit(line, "__WAHA_API_KEY__", ENVIRON["WAHA_API_KEY"])
       line = sub_lit(line, "__WAHA_WEBHOOK_SECRET__", ENVIRON["WAHA_WEBHOOK_SECRET"])
       line = sub_lit(line, "__ENCRYPTION_KEY__", ENVIRON["ENCRYPTION_KEY"])
@@ -559,6 +569,7 @@ SAN_WA_PROXY_MODE="${PROXY_MODE}"
 SAN_WA_DB_MODE="${DB_MODE}"
 SAN_WA_REDIS_MODE="${REDIS_MODE}"
 SAN_WA_BUILD_MODE="${BUILD_MODE}"
+SAN_WA_LANDING_PAGE="${ENABLE_LANDING_PAGE}"
 SAN_WA_REPO_URL="${REPO_URL}"
 EOF
 }
@@ -577,6 +588,7 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   echo "  Redis Mode       : ${REDIS_MODE}"
   echo "  Compose Profiles : ${COMPOSE_PROFILES_VAL:-<none - external DB/Redis>}"
   echo "  Container Build  : ${BUILD_MODE}"
+  echo "  Landing Page     : ${ENABLE_LANDING_PAGE}"
   echo ""
   echo "--- Rendered /etc/san-wa/san-wa.conf ---"
   cat "${TMP_DRY}/san-wa.conf"
@@ -777,6 +789,7 @@ echo "=============================================================="
 echo "  SAN WhatsApp Gateway is installed!"
 echo "=============================================================="
 echo "  Dashboard URL  : https://${DOMAIN}"
+echo "  Landing Page   : ${ENABLE_LANDING_PAGE}$([[ "${ENABLE_LANDING_PAGE}" == "true" ]] && echo " (public / -> console on /dashboard, login on /login)" || echo " (disabled -> / opens login/console)")"
 echo "  Install Dir    : ${APP_DIR}"
 echo "  Active Config  : /etc/san-wa/san-wa.conf"
 echo "  Secrets File   : ${APP_DIR}/shared/.env (chmod 600)"

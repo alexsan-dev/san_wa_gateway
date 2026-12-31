@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-31
+
+### Added
+- **Optional Public Open-Source Landing Page (`ENABLE_LANDING_PAGE`):** Added a State Kiosk Print landing page in `apps/dashboard` featuring self-hosted `.woff2` fonts (compatible with strict `font-src 'self'` CSP), an adapted 3-ink SAN brand mark, interactive multi-app ticket routing strip (`01 OTP AUTH`, `02 SHOP ORDERS`, `03 CRM SUPPORT` -> `BULLMQ FIFO` -> `WAHA GOWS` -> `463 BREAKER` + roadmap `BAILEYS`/`META CLOUD`), honest market comparison ledger (vs Green-API, Raw WAHA, Evolution API, and Meta Cloud / BSPs), 3-chapter narrative, `WhatsAppProviderPort` reversibility cards, 2-tab install snippet (`npx` / `git clone + install.sh`), Day-2 `san-wa` CLI reference, legal disclaimer, and full EN/FR i18n parity (`397` keys).
+- **Opt-In Runtime Toggle & Console Routing:** Disabled by default (`ENABLE_LANDING_PAGE=false`) so `/` preserves direct login/console behavior; when enabled at runtime (`force-dynamic`, zero image rebuild needed), `/` renders the landing page and `/dashboard` serves the authenticated overview console (with a back-to-home link on `/login`).
+- **Installer, Compose & Docs Sync:** Added `--with-landing` / `--no-landing` flags and interactive wizard prompt to `./install.sh`, `infra/scripts/provision-vps.sh`, and `infra/vps/bootstrap-vps.sh`, synced `ENABLE_LANDING_PAGE` / `SAN_WA_LANDING_PAGE` across `infra/docker-compose.yml`, `.env.example`, `.env.production.example`, `san-wa.conf.example`, `docs/INSTALL.md`, `README.md`, `README.fr.md`, and added hosted toggle instructions to `docs/OPERATIONS.md` (§2b).
+- **Impeccable Design Documentation & Tests:** Added `apps/dashboard/PRODUCT.md`, `apps/dashboard/DESIGN.md`, `apps/dashboard/.impeccable/{config.json,design.json,surfaces/src-app-page-tsx.md}`, and unit tests in `apps/dashboard/src/__tests__/landing-page.test.tsx`.
+
 ## [0.3.2] - 2026-12-30
 
 ### Fixed

@@ -18,4 +18,5 @@ export const authFr: DashboardDictionary['auth'] = {
   verifySubmit: 'Vérifier et se connecter',
   invalidInputFallback: 'Identifiants invalides.',
   connectionFailedFallback: 'Connexion impossible.',
+  backToLanding: "Retour à l'accueil",
 };

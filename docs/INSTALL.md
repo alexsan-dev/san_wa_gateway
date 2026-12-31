@@ -201,6 +201,8 @@ Every flag below works identically with both `sudo npx @alexsan-dev/san-wa-gatew
 | `--redis-mode <mode>` | `bundled` | `bundled` (Docker Redis 7) or `external` |
 | `--redis-url <url>` | Rendered for bundled | External Redis URI (required with `--redis-mode external`) |
 | `--build-local` | Off (GHCR pull) | Build `api` and `dashboard` Docker images locally from source |
+| `--with-landing` | Off | Enable the optional public landing page on `/` (admin console moves to `/dashboard`) |
+| `--no-landing` | On (default) | Disable public landing page (`/` opens console/login directly) |
 | `--admin-email <email>` | `admin@<domain>` | Initial admin account email |
 | `--admin-password <pass>` | Random 24 chars | Initial admin password (`>= 12` chars; saved in `shared/.env`) |
 | `--no-install-docker` | Off | Abort instead of auto-installing Docker Engine from `get.docker.com` |
@@ -232,6 +234,7 @@ All production runtime variables live in `<APP_DIR>/shared/.env` (`chmod 600`, r
 | `DASHBOARD_URL` | `https://wa.example.com` | Public dashboard origin used for CORS, CSRF checks, and `/pair#t=...` link generation |
 | `API_PUBLIC_URL` | `https://wa.example.com` | Public base URL reported by system metadata |
 | `NEXT_PUBLIC_API_URL` | `""` | Empty string enables same-origin `/api/v1/*` requests for portable GHCR images |
+| `ENABLE_LANDING_PAGE` | `false` | Optional public open-source landing page on `/` (`true` moves authenticated console overview to `/dashboard`; evaluated at runtime) |
 | `PROXY_BIND_ADDR` | `127.0.0.1` | Host loopback bind interface for container Nginx |
 | `PROXY_BIND_PORT` | `3000` | Host loopback port proxied by Nginx/Caddy/Traefik/CloudPanel |
 | `SSRF_ALLOW_PRIVATE_HTTP` | `false` | Blocks HTTP, loopback, RFC1918, link-local, and Docker DNS egress unless `true` (dev/tests only) |
