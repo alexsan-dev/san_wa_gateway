@@ -136,6 +136,7 @@ const requiredPaths = [
   'packages/contracts/package.json',
   'packages/contracts/openapi.yaml',
   'apps/api/package.json',
+  'apps/api/drizzle/meta/_journal.json',
   'apps/dashboard/package.json',
   'apps/dashboard/next.config.ts',
 ];

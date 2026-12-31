@@ -23,10 +23,17 @@ on:
         required: false
         type: boolean
         default: false
+      skip_ghcr_wait:
+        description: 'Skip waiting for GHCR container images before publishing to npm'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
   id-token: write
+  packages: read
+  actions: read
 
 concurrency:
   group: publish-npm-${{ github.event.release.tag_name || github.ref_name }}
@@ -208,6 +215,90 @@ jobs:
           else
             echo "already_published=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Wait for GHCR container images
+        if: >-
+          steps.check_auth.outputs.enabled == 'true' &&
+          steps.check_auth.outputs.auth_mode != 'dry_run' &&
+          steps.check_published.outputs.already_published != 'true' &&
+          !(github.event_name == 'workflow_dispatch' && inputs.skip_ghcr_wait)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OWNER_LOWER="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          TAG="v${PKG_VERSION}"
+          ACCEPT="application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json"
+
+          has_ghcr_manifest() {
+            local suffix="$1"
+            local token=""
+            token="$(curl -fsS -u "${GITHUB_ACTOR}:${GH_TOKEN}" \
+              "https://ghcr.io/token?service=ghcr.io&scope=repository:${OWNER_LOWER}/${suffix}:pull" 2>/dev/null \
+              | node -e 'try { const d = JSON.parse(require("node:fs").readFileSync(0,"utf8")); if (d.token) console.log(d.token); } catch {}' || true)"
+            if [ -n "${token}" ] && curl -fsSI \
+              -H "Authorization: Bearer ${token}" \
+              -H "Accept: ${ACCEPT}" \
+              "https://ghcr.io/v2/${OWNER_LOWER}/${suffix}/manifests/${TAG}" >/dev/null 2>&1; then
+              return 0
+            fi
+            token="$(curl -fsS \
+              "https://ghcr.io/token?service=ghcr.io&scope=repository:${OWNER_LOWER}/${suffix}:pull" 2>/dev/null \
+              | node -e 'try { const d = JSON.parse(require("node:fs").readFileSync(0,"utf8")); if (d.token) console.log(d.token); } catch {}' || true)"
+            if [ -n "${token}" ] && curl -fsSI \
+              -H "Authorization: Bearer ${token}" \
+              -H "Accept: ${ACCEPT}" \
+              "https://ghcr.io/v2/${OWNER_LOWER}/${suffix}/manifests/${TAG}" >/dev/null 2>&1; then
+              return 0
+            fi
+            return 1
+          }
+
+          MAX_WAIT_SECONDS=1800
+          INTERVAL_SECONDS=20
+          ELAPSED=0
+          while [ "${ELAPSED}" -le "${MAX_WAIT_SECONDS}" ]; do
+            if has_ghcr_manifest san-wa-api && has_ghcr_manifest san-wa-dashboard; then
+              echo "GHCR images ready: ${OWNER_LOWER}/san-wa-api:${TAG} and ${OWNER_LOWER}/san-wa-dashboard:${TAG}"
+              exit 0
+            fi
+
+            RUN_STATE="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/release-images.yml/runs?head_sha=${GITHUB_SHA}&per_page=20" 2>/dev/null \
+              | node -e '
+                try {
+                  const tag = process.argv[1];
+                  const data = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+                  const runs = (data.workflow_runs || []).filter((r) => r.head_branch === tag);
+                  if (runs.length === 0) { console.log("pending"); process.exit(0); }
+                  if (runs.some((r) => r.status !== "completed")) { console.log("pending"); process.exit(0); }
+                  runs.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+                  const newest = runs[0];
+                  console.log(newest.conclusion === "success" ? "success" : ("failed:" + (newest.conclusion || "unknown")));
+                } catch {
+                  console.log("pending");
+                }
+              ' "${TAG}" || echo "pending")"
+
+            case "${RUN_STATE}" in
+              failed:*)
+                if has_ghcr_manifest san-wa-api && has_ghcr_manifest san-wa-dashboard; then
+                  echo "GHCR images ready: ${OWNER_LOWER}/san-wa-api:${TAG} and ${OWNER_LOWER}/san-wa-dashboard:${TAG}"
+                  exit 0
+                fi
+                echo "::error::[ERR_GHCR_IMAGES_PENDING] release-images.yml ended with ${RUN_STATE#failed:} and GHCR images for ${TAG} are not available. -> Fix: inspect the failed release-images.yml run, re-run it, or dispatch publish-npm.yml with skip_ghcr_wait=true. -> Docs: https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md#err-ghcr-images-pending"
+                exit 1
+                ;;
+            esac
+
+            if [ "${ELAPSED}" -ge "${MAX_WAIT_SECONDS}" ]; then
+              break
+            fi
+            echo "Waiting for GHCR images (${OWNER_LOWER}/san-wa-{api,dashboard}:${TAG})... elapsed=${ELAPSED}s"
+            sleep "${INTERVAL_SECONDS}"
+            ELAPSED=$((ELAPSED + INTERVAL_SECONDS))
+          done
+
+          echo "::error::[ERR_GHCR_IMAGES_PENDING] Timed out after ${MAX_WAIT_SECONDS}s waiting for GHCR images ${TAG}. -> Fix: inspect release-images.yml and re-run Publish npm Package once images are published (or use skip_ghcr_wait=true). -> Docs: https://github.com/alexsan-dev/san_wa_gateway/blob/main/docs/TROUBLESHOOTING.md#err-ghcr-images-pending"
+          exit 1
 
       - name: Publish package to npm (Dry Run)
         if: steps.check_auth.outputs.enabled == 'true' && steps.check_auth.outputs.auth_mode == 'dry_run'

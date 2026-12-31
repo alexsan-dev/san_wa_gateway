@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-31
+
+### Fixed
+- **Local Build Permissions & Drizzle Journal Access:** Restored `umask` after `san-wa backup`, normalized staged release permissions in `san-wa update` and `install.sh`, and normalized non-root readable permissions in `infra/docker/Dockerfile.api` and `infra/docker/Dockerfile.dashboard` (fixing `Can't find meta/_journal.json file` under `--build-local`).
+- **Fail-Fast Upgrades & Rollback Guard:** Hardened `san-wa update`, `cmd_up`, and `cmd_rollback` in `infra/vps/san-wa` to fail fast on migration, container startup, or healthcheck errors and reliably restore `IMAGE_TAG` and roll back via a subshell guard.
+- **GHCR-Before-npm Release Synchronization:** Added workflow-level concurrency serialization in `.github/workflows/release-images.yml`, waited for both `san-wa-api` and `san-wa-dashboard` GHCR manifests before publishing to npm in `.github/workflows/publish-npm.yml` (`[ERR_GHCR_IMAGES_PENDING]` in `docs/TROUBLESHOOTING.md`), and enforced `apps/api/drizzle/meta/_journal.json` in `infra/scripts/verify-npm-package.mjs`.
+
 ## [0.4.0] - 2026-12-31
 
 ### Added

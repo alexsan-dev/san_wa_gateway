@@ -5,7 +5,7 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-SAN_WA_VERSION="0.4.0"
+SAN_WA_VERSION="0.4.1"
 
 CONFIG_FILE="${SAN_WA_CONFIG:-}"
 if [[ -z "${CONFIG_FILE}" ]]; then
@@ -57,7 +57,8 @@ BACKUP_DIR="${APP_DIR:+${APP_DIR}/backups/postgres}"
 
 log() { printf '[san-wa] %s\n' "$*"; }
 warn() { printf '[san-wa] WARNING: %s\n' "$*" >&2; }
-die() { printf '[san-wa] ERROR: %s\n' "$*" >&2; exit 1; }
+err() { printf '[san-wa] ERROR: %s\n' "$*" >&2; }
+die() { err "$*"; exit 1; }
 
 usage() {
   cat <<'EOF'
@@ -290,7 +291,8 @@ wait_postgres_ready() {
       attempts=$((attempts - 1))
       sleep 2
     done
-    die "Bundled PostgreSQL did not become ready within 120s. Inspect: sudo san-wa logs postgres 200"
+    err "Bundled PostgreSQL did not become ready within 120s. Inspect: sudo san-wa logs postgres 200"
+    return 1
   else
     log "Using external PostgreSQL (skipping bundled container startup)."
   fi
@@ -298,7 +300,7 @@ wait_postgres_ready() {
 
 wait_health() {
   local release_dir="$1" port url deadline
-  command -v curl >/dev/null 2>&1 || die "'curl' is required to verify /health."
+  command -v curl >/dev/null 2>&1 || { err "'curl' is required to verify /health."; return 1; }
   port="$(detect_proxy_port "${release_dir}")"
   url="http://127.0.0.1:${port}/health"
   deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
@@ -310,17 +312,19 @@ wait_health() {
     fi
     sleep 3
   done
-  die "Healthcheck timed out after ${HEALTH_TIMEOUT_SECONDS}s: ${url}. Check: sudo san-wa logs api 200"
+  err "Healthcheck timed out after ${HEALTH_TIMEOUT_SECONDS}s: ${url}. Check: sudo san-wa logs api 200"
+  return 1
 }
 
 prepare_images() {
   local release_dir="$1" force_build="$2"
   if [[ "${force_build}" -eq 1 || "${BUILD_MODE}" == "local" ]]; then
     if is_sudo_non_root; then
-      die "--build-local is restricted to direct root sessions; deploy verified GHCR images via --tag or run as root."
+      err "--build-local is restricted to direct root sessions; deploy verified GHCR images via --tag or run as root."
+      return 1
     fi
     log "Building api and dashboard images locally..."
-    compose_cmd "${release_dir}" 1 build api dashboard
+    compose_cmd "${release_dir}" 1 build api dashboard || { err "Local container build failed."; return 1; }
     compose_cmd "${release_dir}" 1 pull waha proxy || true
     if has_bundled_profile "${release_dir}/.env" "bundled-postgres"; then
       compose_cmd "${release_dir}" 1 pull postgres || true
@@ -338,10 +342,11 @@ prepare_images() {
 
   if ! compose_cmd "${release_dir}" 0 pull "${services[@]}"; then
     if is_sudo_non_root; then
-      die "Failed to pull prebuilt registry images (local build fallback disabled under non-root sudo). Run as root with --build-local if needed."
+      err "Failed to pull prebuilt registry images (local build fallback disabled under non-root sudo). Run as root with --build-local if needed."
+      return 1
     fi
     warn "Failed to pull prebuilt registry images; falling back to local build (--build-local)."
-    compose_cmd "${release_dir}" 1 build api dashboard
+    compose_cmd "${release_dir}" 1 build api dashboard || { err "Local container build failed."; return 1; }
     compose_cmd "${release_dir}" 1 pull waha proxy || true
     has_bundled_profile "${release_dir}/.env" "bundled-postgres" && { compose_cmd "${release_dir}" 1 pull postgres || true; }
     has_bundled_profile "${release_dir}/.env" "bundled-redis" && { compose_cmd "${release_dir}" 1 pull redis || true; }
@@ -373,26 +378,32 @@ cmd_up() {
   done
 
   local release_dir release_id
-  release_dir="$(resolve_release "${req_release}")"
+  release_dir="$(resolve_release "${req_release}")" || return 1
   release_id="$(release_id_of "${release_dir}")"
-  ensure_release_env "${release_dir}"
+  ensure_release_env "${release_dir}" || return 1
 
   log "Deploying release ${release_id} (${release_dir})..."
-  prepare_images "${release_dir}" "${force_build}"
+  prepare_images "${release_dir}" "${force_build}" || return 1
 
   local infra_services=()
   has_bundled_profile "${release_dir}/.env" "bundled-postgres" && infra_services+=(postgres)
   has_bundled_profile "${release_dir}/.env" "bundled-redis" && infra_services+=(redis)
   if (( ${#infra_services[@]} > 0 )); then
-    compose_for "${release_dir}" up -d "${infra_services[@]}"
+    compose_for "${release_dir}" up -d "${infra_services[@]}" || { err "Failed to start bundled infrastructure services."; return 1; }
   fi
 
-  wait_postgres_ready "${release_dir}"
+  wait_postgres_ready "${release_dir}" || return 1
   log "Applying PostgreSQL migrations..."
-  compose_for "${release_dir}" run --rm --no-deps -T api node apps/api/dist/infrastructure/db/migrate.js
+  if ! compose_for "${release_dir}" run --rm --no-deps -T api node apps/api/dist/infrastructure/db/migrate.js; then
+    err "PostgreSQL migrations failed; aborting release ${release_id} before starting application containers."
+    return 1
+  fi
 
-  compose_for "${release_dir}" up -d --remove-orphans
-  wait_health "${release_dir}"
+  if ! compose_for "${release_dir}" up -d --remove-orphans; then
+    err "Failed to start application containers for release ${release_id}. Check: sudo san-wa logs api 200"
+    return 1
+  fi
+  wait_health "${release_dir}" || return 1
   ln -sfn "${release_dir}" "${CURRENT_LINK}"
   chown -h root:root "${CURRENT_LINK}" || true
   log "Active release: ${release_id} -> ${release_dir}"
@@ -505,6 +516,7 @@ cmd_update() {
     log "Taking pre-upgrade safety backup..."
     cmd_backup || warn "Pre-upgrade backup skipped or failed; verify database manually."
   fi
+  umask 022
 
   local prev_release="" prev_image_tag=""
   [[ -L "${CURRENT_LINK}" ]] && prev_release="$(release_id_of "$(readlink -f "${CURRENT_LINK}")")"
@@ -559,19 +571,20 @@ cmd_update() {
     die "Failed to stage release archive from ${src_repo}."
   fi
   chown -R root:root "${stage_dir}"
+  chmod -R u+rwX,go+rX,go-w "${stage_dir}"
   chmod 0750 "${stage_dir}"
   ln -sfn "${SHARED_ENV}" "${stage_dir}/.env"
   mv "${stage_dir}" "${new_dir}"
 
   local up_args=("${new_id}")
   [[ "${force_build}" -eq 1 ]] && up_args+=(--build-local)
-  if ! cmd_up "${up_args[@]}"; then
+  if ! ( cmd_up "${up_args[@]}" ); then
     if [[ -n "${tag}" ]]; then
       set_env_key "${SHARED_ENV}" "IMAGE_TAG" "${prev_image_tag:-latest}" 600
     fi
     if [[ -n "${prev_release}" ]]; then
       warn "Update failed; rolling back to ${prev_release}..."
-      cmd_rollback "${prev_release}" || true
+      cmd_rollback "${prev_release}" || warn "Automatic rollback to ${prev_release} reported an error; inspect with: sudo san-wa status"
     fi
     die "Update failed."
   fi
@@ -610,8 +623,8 @@ cmd_rollback() {
   ensure_release_env "${target_dir}"
   log "Rolling back to ${target_id} (${target_dir})..."
   compose_for "${target_dir}" pull api worker dashboard 2>/dev/null || true
-  compose_for "${target_dir}" up -d --remove-orphans --no-build
-  wait_health "${target_dir}"
+  compose_for "${target_dir}" up -d --remove-orphans --no-build || { err "Rollback container start failed."; return 1; }
+  wait_health "${target_dir}" || return 1
   ln -sfn "${target_dir}" "${CURRENT_LINK}"
   log "Rollback complete: ${CURRENT_LINK} -> ${target_dir}"
   warn "Additive database migrations are not reversed automatically."
@@ -692,6 +705,10 @@ cmd_backup() {
   chmod 700 "${BACKUP_DIR}"
   backup_file="${BACKUP_DIR}/san_wa_${timestamp}.dump"
   tmp_file="${backup_file}.tmp"
+  local saved_umask
+  saved_umask="$(umask)"
+  [[ "${saved_umask}" =~ ^[0-7]{3,4}$ ]] || saved_umask="0022"
+  trap "umask ${saved_umask}" RETURN
   umask 077
 
   log "Backing up PostgreSQL to ${backup_file}..."
@@ -731,6 +748,8 @@ cmd_backup() {
   while IFS= read -r old; do
     rm -f -- "${old}" "${old}.sha256"
   done < <(find "${BACKUP_DIR}" -maxdepth 1 -type f -name 'san_wa_*.dump' -mtime +"${retention}")
+  umask "${saved_umask}"
+  trap - RETURN
 }
 
 cmd_restore() {

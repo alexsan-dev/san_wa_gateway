@@ -164,3 +164,8 @@
 <a id="err-npm-tag-mismatch"></a>
 ### `[ERR_NPM_TAG_MISMATCH]` Git Tag Does Not Match `package.json` Version
 - **Fix:** Bump `package.json` to the tag version (or retag), then re-run the release.
+
+<a id="err-ghcr-images-pending"></a>
+### `[ERR_GHCR_IMAGES_PENDING]` GHCR Container Images Not Yet Published for Release Tag
+- **Cause:** `publish-npm.yml` waits for both `ghcr.io/alexsan-dev/san-wa-api:v<version>` and `ghcr.io/alexsan-dev/san-wa-dashboard:v<version>` before publishing to npm so `npx @alexsan-dev/san-wa-gateway@latest` never resolves ahead of its matching container images. The `release-images.yml` workflow failed, was cancelled, or timed out before both manifests appeared.
+- **Fix:** Inspect and re-run `.github/workflows/release-images.yml` for the release tag until both multi-arch images succeed, then re-run **Publish npm Package**. For emergency CLI-only releases, trigger `publish-npm.yml` via `workflow_dispatch` with `skip_ghcr_wait=true`.

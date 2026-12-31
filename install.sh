@@ -773,6 +773,7 @@ if [[ ! -f "${RELEASE_DIR}/pnpm-lock.yaml" && -f "${RELEASE_DIR}/infra/docker/pn
   rm -f "${RELEASE_DIR}/infra/docker/pnpm-lock.snapshot.yaml"
 fi
 chown -R root:root "${RELEASE_DIR}"
+chmod -R u+rwX,go+rX,go-w "${RELEASE_DIR}"
 chmod 0750 "${RELEASE_DIR}"
 ln -sfn "${APP_DIR}/shared/.env" "${RELEASE_DIR}/.env"
 

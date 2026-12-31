@@ -8,6 +8,10 @@ on:
       - 'v*'
   workflow_dispatch:
 
+concurrency:
+  group: ghcr-release-images
+  cancel-in-progress: false
+
 permissions:
   contents: read
   packages: write

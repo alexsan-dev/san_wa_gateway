@@ -1,8 +1,17 @@
 import type { ReleaseNoteEntryDto } from '@san/contracts';
 
-export const GATEWAY_VERSION = '0.4.0';
+export const GATEWAY_VERSION = '0.4.1';
 
 export const RELEASE_NOTES: ReleaseNoteEntryDto[] = [
+  {
+    version: '0.4.1',
+    date: '2026-12-31',
+    highlights: [
+      'Fixed local container build permissions (restored umask after san-wa backup, normalized staged release permissions in san-wa update and install.sh, and enforced non-root readability in Dockerfile.api and Dockerfile.dashboard to prevent missing meta/_journal.json errors).',
+      'Hardened san-wa update, cmd_up, and cmd_rollback to fail fast on migration, startup, or healthcheck failures and reliably restore IMAGE_TAG and roll back via a subshell guard.',
+      'Serialized GHCR multi-arch builds and delayed npm publishing until matching GHCR api and dashboard image manifests are available.',
+    ],
+  },
   {
     version: '0.4.0',
     date: '2026-12-31',

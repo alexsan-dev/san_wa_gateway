@@ -12,7 +12,9 @@ FROM deps AS builder
 COPY packages/contracts packages/contracts
 COPY apps/api apps/api
 COPY CHANGELOG.md ./CHANGELOG.md
-RUN pnpm --filter @san/contracts build && pnpm --filter @san/api build
+RUN pnpm --filter @san/contracts build && pnpm --filter @san/api build \
+ && chmod 0644 /app/package.json /app/CHANGELOG.md /app/packages/contracts/package.json /app/apps/api/package.json \
+ && chmod -R a+rX,go-w /app/packages/contracts/dist /app/apps/api/dist /app/apps/api/drizzle
 
 FROM node:22-alpine AS runner
 WORKDIR /app

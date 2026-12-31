@@ -13,7 +13,10 @@ ARG NEXT_PUBLIC_API_URL=""
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 COPY packages/contracts packages/contracts
 COPY apps/dashboard apps/dashboard
-RUN pnpm --filter @san/contracts build && pnpm --filter @san/dashboard build
+RUN pnpm --filter @san/contracts build && pnpm --filter @san/dashboard build \
+ && chmod 0755 /app/apps /app/apps/dashboard /app/packages /app/packages/contracts \
+ && chmod 0644 /app/package.json /app/packages/contracts/package.json /app/apps/dashboard/package.json \
+ && find /app/apps/dashboard /app/packages/contracts -mindepth 1 -maxdepth 1 ! -name node_modules -exec chmod -R a+rX,go-w {} +
 
 FROM node:22-alpine AS runner
 WORKDIR /app
